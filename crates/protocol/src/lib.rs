@@ -2,12 +2,35 @@ mod error;
 pub use error::{ProtocolError, Result};
 
 use serde::{Deserialize, Serialize};
-///Aktuelle Protokollversion, wird mit Hello mitgeschickt
-pub const PROTOCOL_VERSION: u8 = 1;
+
+/// Aktuelle Protokollversion, wird im Hello mitgeschickt
+pub const PROTOCOL_VERSION: u16 = 1;
+/// TCP-Port für die Übertragung
+pub const TCP_PORT: u16 = 52530;
+/// UDP-Port für die Discovery (Broadcast)
+pub const UDP_PORT: u16 = 52531;
+/// Maximale Größe einer Nachricht ohne Längenfeld 
+pub const MAX_MESSAGE_LEN: u32 = 4 * 1024 * 1024;
+/// Maximale Dateigröße (64 GiB)
+pub const MAX_FILE_SIZE: u64 = 64 * 1024 * 1024 * 1024;
+/// Chunk-Größe, die v0-Sender verwenden 
+pub const CHUNK_SIZE: u32 = 1024 * 1024;
+/// Kleinste erlaubte Chunk-Größe (4 KiB)
+pub const MIN_CHUNK_SIZE: u32 = 4 * 1024;
+/// Größte erlaubte Chunk-Größe (1 MiB)
+pub const MAX_CHUNK_SIZE: u32 = 1024 * 1024;
+/// Maximale Länge des Dateinamens in Byte
+pub const MAX_FILE_NAME_LEN: usize = 255;
+/// Maximale Länge des Gerätenamens in Byte 
+pub const MAX_DEVICE_NAME_LEN: usize = 64;
+/// Wie oft ein Chunk höchstens neu angefordert wird
+pub const MAX_CHUNK_RETRIES: u8 = 3;
+
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Message {
     ///Erste Nachricht nach dem Verbindungsaufbau, beide Seiten senden sie
-    Hello { version: u8 },
+    Hello { version: u16 },
     ///Sender bietet Datei an
     Offer { file_name: String, file_size: u64 },
     ///Empfänger nimmt Angebot an
