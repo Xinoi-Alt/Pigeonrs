@@ -39,11 +39,11 @@ pub enum Message {
     Reject { reason: String },
     ///Ein Stück der Datei mit seiner Position
     Chunk {
-        chunk_number: u32,
-        chunk_data: Vec<u8>,
+        index: u32,
+        data: Vec<u8>,
     },
     ///Chunk kam fehlerhaft an und soll neu gesendet werden
-    Nack { chunk_number: u32 },
+    Nack { index: u32 },
     ///Übertragung ist abgeschlossen
     Done,
     ///Lebenszeichen-Anfrage
@@ -113,10 +113,10 @@ mod tests {
             reason: "Nicht genug Speicherplatz".to_string(),
         });
         roundtrip(Message::Chunk {
-            chunk_number: 2,
-            chunk_data: vec![0, 1, 2, 255],
+            index: 2,
+            data: vec![0, 1, 2, 255],
         });
-        roundtrip(Message::Nack { chunk_number: 2 });
+        roundtrip(Message::Nack { index: 2 });
         roundtrip(Message::Done);
         roundtrip(Message::Ping);
         roundtrip(Message::Pong);
