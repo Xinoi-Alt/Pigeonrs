@@ -52,6 +52,32 @@ pub enum Message {
     Pong,
 }
 
+/// Grund, warum der Empfänger ein Offer ablehnt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RejectReason {
+    /// Nutzer hat abgelehnt
+    Declined,
+    /// Zu wenig Speicherplatz
+    NotEnoughSpace,
+    /// Datei mit diesem Namen existiert bereits
+    FileExists,
+}
+
+/// Fehlercode in einer Error-Nachricht.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ErrorCode {
+    /// Protokollversionen passen nicht
+    VersionMismatch,
+    /// Nachricht oder Datei über der Grenze
+    TooLarge,
+    /// Nachricht nicht lesbar oder im falschen Zustand
+    InvalidMessage,
+    /// Datei nach dem Emfang nicht korrekt
+    HashMismatch,
+    /// Sonstige Fehler -> Details im Text
+    Internal,
+}
+
 impl Message {
     ///Wandelt die Nachricht mit postcard in Bytes um
     pub fn to_bytes(&self) -> Result<Vec<u8>> {
