@@ -15,6 +15,7 @@ struct FileDigest {
     pub manifest_hash: [u8; 32],
 }
 
+/*
 pub fn hash_file(path: &Path) -> Result<FileDigest> {
     let file = File::open(path).map_err(|source| CoreError::Open {
         path: path.to_path_buf(),
@@ -23,6 +24,7 @@ pub fn hash_file(path: &Path) -> Result<FileDigest> {
 
     hash_reader(file, CHUNK_SIZE)
 }
+
 pub fn hash_reader<R: Read>(mut r: R, chunk_size: usize) -> Result<FileDigest> {
     //check ob chumk_size zwischen MIN_CHUNK_SIZE and CHUNK_SIZE liegt (..= -> von bis einschließlich), wenn nicht dann Err
     if !(MIN_CHUNK_SIZE..=CHUNK_SIZE).contains(&chunk_size) {
@@ -30,7 +32,7 @@ pub fn hash_reader<R: Read>(mut r: R, chunk_size: usize) -> Result<FileDigest> {
     }
 
     Ok(FileDigest {})
-}
+}*/
 
 pub fn hash_chunk(data: &[u8]) -> [u8; 32] {
     *blake3::hash(data).as_bytes()
