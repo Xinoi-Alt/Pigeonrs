@@ -10,7 +10,7 @@ pub enum CoreError {
         source: io::Error,
     },
 
-    #[error("failed to read {0}")]
+    #[error("failed to read file: {0}")]
     Read(#[from] io::Error),
 
     #[error("invalid chunk size {0} byte")]

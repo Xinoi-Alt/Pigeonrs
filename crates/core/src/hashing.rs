@@ -1,5 +1,5 @@
 use crate::error::{CoreError, Result};
-use pigeonrs_protocol::*;
+use pigeonrs_protocol::{CHUNK_SIZE, MAX_CHUNK_SIZE, MIN_CHUNK_SIZE};
 use std::{
     fs::File,
     io::{self, Read},
@@ -14,7 +14,7 @@ pub struct FileDigest {
     pub manifest_hash: [u8; 32],
 }
 
-/// File-Path öffnen und Hashing anstoßen -> sollte von Sender augeführt werden
+/// File-Path öffnen und Hashing anstoßen -> sollte von Sender ausgeführt werden
 pub fn hash_file(path: &Path) -> Result<FileDigest> {
     let file = File::open(path).map_err(|source| CoreError::Open {
         path: path.to_path_buf(),
@@ -25,8 +25,9 @@ pub fn hash_file(path: &Path) -> Result<FileDigest> {
 }
 
 /// Liest eine Datei chunkweise und liefert am Ende FileDigest
+//R: Read bedeuted alles was den Trait Read implementiert
 pub fn hash_reader<R: Read>(mut r: R, chunk_size: u32) -> Result<FileDigest> {
-    //check ob chumk_size zwischen MIN_CHUNK_SIZE and CHUNK_SIZE liegt (..= -> von bis einschließlich), wenn nicht dann Err
+    //check ob chunk_size zwischen MIN_CHUNK_SIZE und MAX_CHUNK_SIZE liegt (..= -> von bis einschließlich), wenn nicht dann Err
     if !(MIN_CHUNK_SIZE..=MAX_CHUNK_SIZE).contains(&chunk_size) {
         return Err(CoreError::InvalidChunkSize(chunk_size));
     }

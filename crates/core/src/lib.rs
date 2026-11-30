@@ -1,4 +1,4 @@
 mod error;
-mod hashing;
+pub mod hashing;
 
 pub use error::{CoreError, Result};
