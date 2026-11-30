@@ -14,7 +14,7 @@ pub enum CoreError {
     Read(#[from] io::Error),
 
     #[error("invalid chunk size {0} byte")]
-    InvalidChunkSize(usize),
+    InvalidChunkSize(u32),
 }
 
 pub type Result<T> = std::result::Result<T, CoreError>;

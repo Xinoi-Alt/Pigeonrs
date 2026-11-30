@@ -1,6 +1,4 @@
 mod error;
 mod hashing;
 
-fn main() {
-    todo!();
-}
+pub use error::{CoreError, Result};
