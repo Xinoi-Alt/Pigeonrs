@@ -10,6 +10,7 @@ use std::{
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileDigest {
     pub file_size: u64,
+    pub chunk_size: u32,
     pub chunk_hashes: Vec<[u8; 32]>,
     pub manifest_hash: [u8; 32],
 }
@@ -52,6 +53,7 @@ pub fn hash_reader<R: Read>(mut r: R, chunk_size: u32) -> Result<FileDigest> {
 
     Ok(FileDigest {
         file_size,
+        chunk_size: chunk_size as u32,
         chunk_hashes,
         manifest_hash,
     })
