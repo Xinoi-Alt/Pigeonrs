@@ -15,6 +15,23 @@ pub enum CoreError {
 
     #[error("invalid chunk size {0} byte")]
     InvalidChunkSize(u32),
+
+    //Fehler beim Empfangen: Datei anlegen, Block schreiben, Hash passt nicht
+    #[error("failed to create file: {path}")]
+    Create {
+        path: Pathbuf,
+        #[source]
+        source: io::Error,
+    },
+
+    #[error("failed to write file")]
+    Write {
+        #[source]
+        source: io::Error,
+    },
+
+    #[error("file hash does not match")]
+    HashMismatch,
 }
 
 pub type Result<T> = std::result::Result<T, CoreError>;
