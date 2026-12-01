@@ -1,6 +1,5 @@
 //! Discovery per UDP Broadcast
 //! Format "PGRS" | version (u16 BE) | tcp_port (u16 BE) | device_name (UTF-8)
-use std::io;
 use std::net::SocketAddr;
 use std::net::UdpSocket;
 use std::thread;
@@ -14,33 +13,45 @@ pub use message::{Announce, MAGIC, MAX_NAME_LEN, MAX_PACKET_LEN, VERSION};
 pub const DISCOVERY_PORT: u16 = pigeonrs_protocol::UDP_PORT;
 
 //Schickt ein einzelnes Discovery-Paket an die Adresse 'target'
-pub fn send_announce(socket: &UdpSocket, announce: &Announce, target: &str) -> io::Result<()> {
-    let packet = announce.to_bytes().map_err(io::Error::other)?;
-    socket.send_to(&packet, target)?;
+pub fn send_announce(socket: &UdpSocket, announce: &Announce, target: &str) -> Result<()> {
+    let packet = announce.to_bytes()?;
+    socket
+        .send_to(&packet, target)
+        .map_err(|e| DiscoveryError::Send {
+            target: target.to_string(),
+            source: e,
+        })?;
     Ok(())
 }
 
 //Schickt alle 2 Sekunden ein Discovery-Paket per Broadcast (läuft endlos)
-pub fn announce_loop(announce: &Announce, port: u16) -> io::Result<()> {
-    announce.to_bytes().map_err(io::Error::other)?;
+pub fn announce_loop(announce: &Announce, port: u16) -> Result<()> {
+    announce.to_bytes()?;
 
-    let socket = UdpSocket::bind("0.0.0.0:0")?;
-    socket.set_broadcast(true)?;
+    let address = "0.0.0.0:0";
+    let socket = UdpSocket::bind(address).map_err(|e| DiscoveryError::Bind {
+        address: address.to_string(),
+        source: e,
+    })?;
+
+    socket
+        .set_broadcast(true)
+        .map_err(|e| DiscoveryError::EnableBroadcast { source: e })?;
     let target = format!("255.255.255.255:{port}");
     loop {
-        if let Err(e) = send_announce(&socket, announce, &target) {
-            eprintln!("Senden fehlgeschlagen: {e}");
-        }
+        send_announce(&socket, announce, &target)?;
         thread::sleep(Duration::from_secs(2));
     }
 }
 
 //Wartet auf ein gültiges Discovery Paket. Ungültige Pakete werden übersprungen.
 //Gibt das Announce und die Adresse des Absenders zurück.
-pub fn receive_announce(socket: &UdpSocket) -> io::Result<(Announce, SocketAddr)> {
+pub fn receive_announce(socket: &UdpSocket) -> Result<(Announce, SocketAddr)> {
     let mut buffer = [0u8; 65536];
     loop {
-        let (length, sender) = socket.recv_from(&mut buffer)?;
+        let (length, sender) = socket
+            .recv_from(&mut buffer)
+            .map_err(|e| DiscoveryError::Receive { source: e })?;
         let received = &buffer[0..length];
         if let Ok(announce) = Announce::from_bytes(received) {
             return Ok((announce, sender));
@@ -48,22 +59,14 @@ pub fn receive_announce(socket: &UdpSocket) -> io::Result<(Announce, SocketAddr)
     }
 }
 
-pub fn listen_loop(port: u16) -> io::Result<()> {
+pub fn bind_listener(port: u16) -> Result<UdpSocket> {
     let address = format!("0.0.0.0:{port}");
-    let socket = UdpSocket::bind(&address)?;
-    println!("Lausche auf {address} ...");
-
-    loop {
-        let (announce, sender) = receive_announce(&socket)?;
-        println!(
-            "Gefunden: {} auf {}:{}",
-            announce.device_name,
-            sender.ip(),
-            announce.tcp_port
-        );
-    }
+    let socket = UdpSocket::bind(&address).map_err(|e| DiscoveryError::Bind {
+        address: address.clone(),
+        source: e,
+    })?;
+    Ok(socket)
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
