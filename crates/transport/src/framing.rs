@@ -1,5 +1,5 @@
 use pigeonrs_protocol::{MAX_MESSAGE_LEN, Message};
-use std::io::Write;
+use std::io::{Read, Write};
 
 use crate::{Result, TransportError};
 
@@ -23,4 +23,25 @@ pub fn write_message(writer: &mut impl Write, message: &Message) -> Result<()> {
     writer.write_all(&frame)?;
     writer.flush()?;
     Ok(())
+}
+
+//Packt eine Nachricht aus: zuerst 4 Byte Länge lesen, dann genauso viele Bytes
+pub fn read_message(reader: &mut impl Read) -> Result<Message> {
+    let mut header = [0u8; 4];
+    reader.read_exact(&mut header)?;
+    let len = u32::from_be_bytes(header) as usize;
+
+    if len == 0 {
+        return Err(TransportError::EmptyMessage);
+    }
+
+    if len > MAX_MESSAGE_LEN as usize {
+        return Err(TransportError::MessageTooLarge { len });
+    }
+
+    let mut payload = vec![0u8; len];
+    reader.read_exact(&mut payload)?;
+
+    let message = Message::from_bytes(&payload)?;
+    Ok(message)
 }
