@@ -45,3 +45,34 @@ pub fn read_message(reader: &mut impl Read) -> Result<Message> {
     let message = Message::from_bytes(&payload)?;
     Ok(message)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Cursor;
+
+    //Verpacken und wieder auspacken ergibt dieselbe Nachricht
+    #[test]
+    fn write_then_read_gives_same_message() {
+        let mut buffer = Vec::new();
+        write_message(&mut buffer, &Message::Ping).unwrap();
+
+        let back = read_message(&mut Cursor::new(buffer)).unwrap();
+        assert_eq!(back, Message::Ping);
+    }
+
+    //Länge 0 oder über 4 MiB wird abgelehnt
+    #[test]
+    fn invalid_length_is_rejected() {
+        let too_large = [255u8; 4];
+        let result = read_message(&mut Cursor::new(too_large));
+        assert!(matches!(
+            result,
+            Err(TransportError::MessageTooLarge { .. })
+        ));
+
+        let empty = [0u8; 4];
+        let result = read_message(&mut Cursor::new(empty));
+        assert!(matches!(result, Err(TransportError::EmptyMessage)));
+    }
+}
