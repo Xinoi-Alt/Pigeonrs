@@ -2,9 +2,9 @@ use crate::{DiscoveryError, Result};
 
 pub const MAGIC: [u8; 4] = *b"PGRS";
 pub const MAX_PACKET_LEN: usize = HEADER_LEN + MAX_NAME_LEN;
-pub const MAX_NAME_LEN: usize = 64;
-pub const VERSION: u8 = 1; //TODO: durch protocol ersetzten sobald S1-02 gemerged ist
-pub const HEADER_LEN: usize = 7;
+pub const MAX_NAME_LEN: usize = pigeonrs_protocol::MAX_DEVICE_NAME_LEN;
+pub const VERSION: u16 = pigeonrs_protocol::PROTOCOL_VERSION;
+pub const HEADER_LEN: usize = 8;
 pub const MIN_PACKET_LEN: usize = HEADER_LEN + 1;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -23,7 +23,7 @@ impl Announce {
 
         let mut packet = Vec::with_capacity(HEADER_LEN + name_len);
         packet.extend_from_slice(&MAGIC);
-        packet.push(VERSION);
+        packet.extend_from_slice(&VERSION.to_be_bytes());
         packet.extend_from_slice(&self.tcp_port.to_be_bytes());
         packet.extend_from_slice(self.device_name.as_bytes());
         Ok(packet)
@@ -39,15 +39,15 @@ impl Announce {
         if bytes[0..4] != MAGIC {
             return Err(DiscoveryError::WrongMagic);
         }
-
-        if bytes[4] != VERSION {
+        let version = u16::from_be_bytes([bytes[4], bytes[5]]);
+        if version != VERSION {
             return Err(DiscoveryError::UnsupportedVersion {
                 expected: VERSION,
-                found: bytes[4],
+                found: version,
             });
         }
 
-        let tcp_port = u16::from_be_bytes([bytes[5], bytes[6]]);
+        let tcp_port = u16::from_be_bytes([bytes[6], bytes[7]]);
         let name_bytes = &bytes[HEADER_LEN..];
         let device_name = match String::from_utf8(name_bytes.to_vec()) {
             Ok(name) => name,
@@ -107,7 +107,7 @@ mod tests {
     #[test]
     fn rejects_invalid_text() {
         let mut packet = sample().to_bytes().unwrap();
-        packet[7] = 255;
+        packet[8] = 255;
         assert!(matches!(
             Announce::from_bytes(&packet),
             Err(DiscoveryError::InvalidUtf8 { .. })

@@ -1,5 +1,5 @@
-//! Prototyp für die Discovery per UDP Broadcast (S1-05)
-//! Format "PGRS" | version (u8) | tcp_port (u16 BE) | device_name (UTF-8)
+//! Discovery per UDP Broadcast
+//! Format "PGRS" | version (u16 BE) | tcp_port (u16 BE) | device_name (UTF-8)
 use std::io;
 use std::net::SocketAddr;
 use std::net::UdpSocket;
@@ -11,7 +11,7 @@ mod message;
 pub use error::{DiscoveryError, Result};
 pub use message::{Announce, MAGIC, MAX_NAME_LEN, MAX_PACKET_LEN, VERSION};
 
-pub const DISCOVERY_PORT: u16 = 52531;
+pub const DISCOVERY_PORT: u16 = pigeonrs_protocol::UDP_PORT;
 
 //Schickt ein einzelnes Discovery-Paket an die Adresse 'target'
 pub fn send_announce(socket: &UdpSocket, announce: &Announce, target: &str) -> io::Result<()> {

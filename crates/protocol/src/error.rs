@@ -3,7 +3,7 @@ use thiserror::Error;
 #[derive(Debug, Error)]
 pub enum ProtocolError {
     #[error("unsupported protocol version: expected {expected}, found {found}")]
-    UnsupportedVersion { expected: u8, found: u8 },
+    UnsupportedVersion { expected: u16, found: u16 },
 
     #[error("invalid message: {0}")]
     InvalidMessage(String),

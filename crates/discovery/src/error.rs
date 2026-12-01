@@ -27,7 +27,7 @@ pub enum DiscoveryError {
     WrongMagic,
 
     #[error("version {found} is unsupported, need {expected}")]
-    UnsupportedVersion { expected: u8, found: u8 },
+    UnsupportedVersion { expected: u16, found: u16 },
 
     #[error("invalid utf8")]
     InvalidUtf8 { source: std::string::FromUtf8Error },
