@@ -1,3 +1,4 @@
+use pigeonrs_protocol::ProtocolError;
 use thiserror::Error;
 
 #[derive(Debug, Error)]
@@ -21,6 +22,19 @@ pub enum TransportError {
     Io {
         #[from]
         source: std::io::Error,
+    },
+
+    //Fehler beim Framing: Nachricht zu groß, leer oder nicht lesbar
+    #[error("message too large: {len} bytes")]
+    MessageTooLarge { len: usize },
+
+    #[error("empty message")]
+    EmptyMessage,
+
+    #[error("invalid message")]
+    InvalidMessage {
+        #[from]
+        source: ProtocolError,
     },
 }
 
