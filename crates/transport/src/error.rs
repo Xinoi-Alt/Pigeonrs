@@ -1,4 +1,4 @@
-use pigeonrs_protocol::ProtocolError;
+use pigeonrs_protocol::{ErrorCode, ProtocolError};
 use thiserror::Error;
 
 #[derive(Debug, Error)]
@@ -36,6 +36,15 @@ pub enum TransportError {
         #[from]
         source: ProtocolError,
     },
+    //Fehler beim Handshake (Hello)
+    #[error("protocol version mismatch: expected {expected}, found {found}")]
+    VersionMismatch { expected: u16, found: u16 },
+
+    #[error("unexpected message during handshake")]
+    UnexpectedMessage,
+
+    #[error("peer sent error {code:?}: {message}")]
+    PeerError { code: ErrorCode, message: String },
 }
 
 pub type Result<T> = std::result::Result<T, TransportError>;
