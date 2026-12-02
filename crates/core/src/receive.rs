@@ -1,4 +1,5 @@
 use crate::error::{CoreError, Result};
+use crate::hashing::hash_file;
 use std::fs::File;
 use std::io::Write;
 use std::path::Path;
@@ -19,4 +20,16 @@ pub fn write_block(file: &mut File, block: &[u8]) -> Result<()> {
         Ok(()) => Ok(()),
         Err(source) => Err(CoreError::Write { source }),
     }
+}
+
+//Vergleicht den Hash der Datei mit dem vom Sender, hash_file rechnet manifest_hash aus
+pub fn verify_file(target_dir: &Path, file_name: &str, expected_hash: [u8; 32]) -> Result<()> {
+    let path = target_dir.join(file_name);
+    let digest = hash_file(&path)?;
+
+    if digest.manifest_hash != expected_hash {
+        return Err(CoreError::HashMismatch);
+    }
+
+    Ok(())
 }
