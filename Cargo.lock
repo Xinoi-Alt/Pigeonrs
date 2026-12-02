@@ -287,6 +287,9 @@ name = "pigeonrs-discovery"
 version = "0.1.0"
 dependencies = [
  "pigeonrs-protocol",
+ "postcard",
+ "serde",
+ "thiserror",
 ]
 
 [[package]]
