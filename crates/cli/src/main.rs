@@ -1,6 +1,7 @@
 mod subcommands;
 
 use clap::{Args, Parser, Subcommand};
+use pigeonrs_protocol::TCP_PORT;
 use std::net::IpAddr;
 use std::path::PathBuf;
 
@@ -14,7 +15,7 @@ struct CLI {
 #[derive(Subcommand)]
 enum Commands {
     Send(SendArgs),
-    Receive,
+    Receive(ReceiveArgs),
     Peers,
     Doctor,
 }
@@ -29,8 +30,17 @@ struct SendArgs {
     #[command(flatten)]
     target: Target,
 
-    // replace with default value with port from 'protocoll' crate
-    #[arg(short, long, default_value_t = 52530)]
+    #[arg(short, long, default_value_t = TCP_PORT)]
+    port: u16,
+}
+
+#[derive(Args, Debug, PartialEq)]
+struct ReceiveArgs {
+    /// Ordner, in den empfangene Dateien geschrieben werden
+    #[arg(short, long, default_value = ".")]
+    dir: PathBuf,
+
+    #[arg(short, long, default_value_t = TCP_PORT)]
     port: u16,
 }
 // If peer name is not found, an ip adress can be provided with --ip
@@ -48,7 +58,7 @@ fn main() -> anyhow::Result<()> {
 
     match &cli.command {
         Commands::Send(args) => subcommands::send::send(args),
-        Commands::Receive => subcommands::receive::receive(),
+        Commands::Receive(args) => subcommands::receive::receive(args),
         Commands::Peers => subcommands::peers::list(),
         Commands::Doctor => subcommands::doctor::run(),
     }

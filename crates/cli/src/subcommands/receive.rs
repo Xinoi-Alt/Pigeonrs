@@ -1,4 +1,6 @@
-pub fn receive() -> anyhow::Result<()> {
-    // TODO!
+use crate::ReceiveArgs;
+
+pub fn receive(args: &ReceiveArgs) -> anyhow::Result<()> {
+    println!("{:?}", args);
     Ok(())
 }
