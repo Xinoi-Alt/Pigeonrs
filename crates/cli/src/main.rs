@@ -67,3 +67,6 @@ fn main() -> anyhow::Result<()> {
 // Testing
 #[cfg(test)]
 mod test_cli;
+
+#[cfg(test)]
+mod test_transfer;
