@@ -19,7 +19,7 @@ pub enum CoreError {
     //Fehler beim Empfangen: Datei anlegen, Block schreiben, Hash passt nicht
     #[error("failed to create file: {path}")]
     Create {
-        path: Pathbuf,
+        path: PathBuf,
         #[source]
         source: io::Error,
     },
