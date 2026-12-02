@@ -1,6 +1,9 @@
 mod error;
 pub use error::{Result, TransportError};
 
+mod framing;
+pub use framing::{read_message, write_message};
+
 use std::net::{SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
