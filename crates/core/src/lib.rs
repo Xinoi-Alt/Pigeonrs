@@ -1,5 +1,5 @@
 mod error;
+pub mod file_writer;
 pub mod hashing;
-pub mod receive;
 
 pub use error::{CoreError, Result};
