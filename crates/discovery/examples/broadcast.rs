@@ -20,10 +20,7 @@ fn main() -> pigeonrs_discovery::Result<()> {
             );
         }
     } else if args.len() == 3 && args[1] == "announce" {
-        let announce = Announce {
-            device_name: args[2].clone(),
-            tcp_port: TCP_PORT,
-        };
+        let announce = Announce::new(args[2].clone(), TCP_PORT, None);
         println!("Rufe alle 2 Sekunden als \"{}\"", announce.device_name);
         announce_loop(&announce, DISCOVERY_PORT)
     } else {

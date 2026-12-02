@@ -6,3 +6,5 @@ edition.workspace = true
 [dependencies]
 pigeonrs-protocol = { path = "../protocol" }
 thiserror.workspace = true 
+serde.workspace = true
+postcard.workspace = true

@@ -5,3 +5,5 @@ edition.workspace = true
 
 [dependencies]
 pigeonrs-protocol = { path = "../protocol" }
+thiserror.workspace = true
+blake3.workspace = true

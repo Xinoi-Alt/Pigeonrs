@@ -29,8 +29,11 @@ pub enum DiscoveryError {
     #[error("version {found} is unsupported, need {expected}")]
     UnsupportedVersion { expected: u16, found: u16 },
 
-    #[error("invalid utf8")]
-    InvalidUtf8 { source: std::string::FromUtf8Error },
+    #[error("failed to encode announce")]
+    Encode { source: postcard::Error },
+
+    #[error("failed to decode announce")]
+    Decode { source: postcard::Error },
 }
 
 pub type Result<T> = std::result::Result<T, DiscoveryError>;
