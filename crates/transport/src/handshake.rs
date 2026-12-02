@@ -90,10 +90,10 @@ mod tests {
         let (mut stream, receiver) =
             connect_with(|mut stream| hello_as_receiver(&mut stream, "Empfänger PC").unwrap());
 
-        let peer = hello_as_sender(&mut stream, "Senderr PC").unwrap();
+        let peer = hello_as_sender(&mut stream, "Sender PC").unwrap();
 
         assert_eq!(peer, "Empfänger PC");
-        assert_eq!(receiver.join().unwrap(), "Senderr PC");
+        assert_eq!(receiver.join().unwrap(), "Sender PC");
     }
 
     #[test]
@@ -104,7 +104,7 @@ mod tests {
         // sender mit einer zu neuen Version
         let hello = Message::Hello {
             version: PROTOCOL_VERSION + 1,
-            device_name: "Senderr PC".to_string(),
+            device_name: "Sender PC".to_string(),
         };
         write_message(&mut stream, &hello).unwrap();
 
