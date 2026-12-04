@@ -4,6 +4,9 @@ pub use error::{Result, TransportError};
 mod framing;
 pub use framing::{read_message, write_message};
 
+mod handshake;
+pub use handshake::{hello_as_receiver, hello_as_sender};
+
 use std::net::{SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
