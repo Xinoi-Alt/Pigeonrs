@@ -1,5 +1,6 @@
 use crate::error::{CoreError, Result};
 use crate::hashing::hash_file;
+use pigeonrs_protocol::MAX_FILE_NAME_LEN;
 use std::fs::{File, OpenOptions};
 use std::io::{ErrorKind, Write};
 use std::path::Path;
@@ -7,6 +8,12 @@ use std::path::Path;
 //Legt die Datei im Zielordner an, join klebt Ordner und Dateinamen zusammen
 // bei zwei Verbindungen mit demselben Dateinamen gewinnt nur eine
 pub fn create_file(target_dir: &Path, file_name: &str) -> Result<File> {
+    if !is_safe_file_name(file_name) {
+        return Err(CoreError::InvalidFileName {
+            name: file_name.to_string(),
+        });
+    }
+
     let path = target_dir.join(file_name);
 
     // atomares prüfen und anlegen der Datei vom Betriebssystem
@@ -35,4 +42,14 @@ pub fn verify_file(target_dir: &Path, file_name: &str, expected_hash: [u8; 32]) 
     }
 
     Ok(())
+}
+
+/// nur ein normaler dateiname ist erlaubt: keine ordner, kein `..`, nicht leer, max 255 byte.
+/// sonst könnte der sender irgendwo außerhalb vom zielordner was hinschreiben
+pub fn is_safe_file_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= MAX_FILE_NAME_LEN
+        && name != "."
+        && name != ".."
+        && !name.contains(['/', '\\', '\0'])
 }

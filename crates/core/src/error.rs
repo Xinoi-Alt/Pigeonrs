@@ -35,6 +35,9 @@ pub enum CoreError {
 
     #[error("file already exists: {path}")]
     AlreadyExists { path: PathBuf },
+
+    #[error("invalid file name: {name:?}")]
+    InvalidFileName { name: String },
 }
 
 pub type Result<T> = std::result::Result<T, CoreError>;

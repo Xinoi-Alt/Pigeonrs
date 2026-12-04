@@ -8,11 +8,10 @@ use std::thread;
 
 use anyhow::bail;
 use pigeonrs_core::CoreError;
-use pigeonrs_core::file_writer::{create_file, verify_file, write_block};
+use pigeonrs_core::file_writer::{create_file, is_safe_file_name, verify_file, write_block};
 use pigeonrs_core::hashing::hash_chunk;
 use pigeonrs_protocol::{
-    ErrorCode, MAX_CHUNK_SIZE, MAX_FILE_NAME_LEN, MAX_FILE_SIZE, MIN_CHUNK_SIZE, Message,
-    RejectReason,
+    ErrorCode, MAX_CHUNK_SIZE, MAX_FILE_SIZE, MIN_CHUNK_SIZE, Message, RejectReason,
 };
 use pigeonrs_transport::{
     Event, hello_as_receiver, read_message, send_error, serve, write_message,
@@ -188,14 +187,4 @@ fn receive_chunks(
         bail!("Datei-Hash stimmt nicht");
     }
     Ok(())
-}
-
-/// nur ein normaler dateiname ist erlaubt: keine ordner, kein `..`, nicht leer, max 255 byte.
-/// sonst könnte der sender irgendwo außerhalb vom zielordner was hinschreiben
-fn is_safe_file_name(name: &str) -> bool {
-    !name.is_empty()
-        && name.len() <= MAX_FILE_NAME_LEN
-        && name != "."
-        && name != ".."
-        && !name.contains(['/', '\\'])
 }

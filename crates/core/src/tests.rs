@@ -1,5 +1,5 @@
 use super::*;
-use crate::file_writer::{create_file, verify_file, write_block};
+use crate::file_writer::{create_file, is_safe_file_name, verify_file, write_block};
 use crate::hashing::{compute_manifest_hash, hash_chunk};
 use std::io::Cursor;
 use std::path::PathBuf;
@@ -102,5 +102,37 @@ fn create_file_refuses_existing_file() {
     assert!(matches!(
         create_file(&dir, "a.txt"),
         Err(CoreError::AlreadyExists { .. })
+    ));
+}
+
+#[test]
+fn unsafe_file_names_are_rejected() {
+    assert!(is_safe_file_name("foto.jpg"));
+    assert!(is_safe_file_name("Urlaub 2026 (final).pdf"));
+
+    for name in [
+        "",
+        ".",
+        "..",
+        "../x",
+        "a/b",
+        "a\\b",
+        "x\0y",
+        &"a".repeat(256),
+    ] {
+        assert!(
+            !is_safe_file_name(name),
+            "{name:?} hätte abgelehnt werden müssen"
+        );
+    }
+}
+
+// create_file legt bei unsicheren namen nichts an
+#[test]
+fn create_file_refuses_unsafe_name() {
+    let dir = temp_dir("unsafe_name");
+    assert!(matches!(
+        create_file(&dir, "../x"),
+        Err(CoreError::InvalidFileName { .. })
     ));
 }
