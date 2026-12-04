@@ -3,6 +3,7 @@ use crate::subcommands::send::send_file;
 use std::fs;
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
+use std::sync::mpsc;
 use std::thread;
 
 use pigeonrs_core::hashing::hash_chunk;
@@ -33,12 +34,13 @@ fn transfer(
     let addr = listener.local_addr().unwrap();
     let target = recv_dir.clone();
     let receiver = thread::spawn(move || {
+        let (events, _rx) = mpsc::channel();
         let (mut stream, _) = listener.accept().unwrap();
-        receive_file(&mut stream, &target, "Empfänger PC")
+        receive_file(&mut stream, &target, "Empfänger PC", &events)
     });
 
     let mut stream = TcpStream::connect(addr).unwrap();
-    let sent = send_file(&mut stream, &source, "Sender PC");
+    let sent = send_file(&mut stream, &source, "Sender PC", &mpsc::channel().0);
     let received = receiver.join().unwrap();
     (sent, received, recv_dir)
 }
@@ -76,12 +78,13 @@ fn existing_file_is_rejected() {
     let addr = listener.local_addr().unwrap();
     let target = recv_dir.clone();
     let receiver = thread::spawn(move || {
+        let (events, _rx) = mpsc::channel();
         let (mut stream, _) = listener.accept().unwrap();
-        receive_file(&mut stream, &target, "Empfänger PC")
+        receive_file(&mut stream, &target, "Empfänger PC", &events)
     });
 
     let mut stream = TcpStream::connect(addr).unwrap();
-    let sent = send_file(&mut stream, &source, "Sender PC");
+    let sent = send_file(&mut stream, &source, "Sender PC", &mpsc::channel().0);
 
     assert!(sent.unwrap_err().to_string().contains("FileExists"));
     assert!(receiver.join().unwrap().is_err());
@@ -96,8 +99,9 @@ fn broken_chunk_leaves_no_file_behind() {
     let addr = listener.local_addr().unwrap();
     let target = recv_dir.clone();
     let receiver = thread::spawn(move || {
+        let (events, _rx) = mpsc::channel();
         let (mut stream, _) = listener.accept().unwrap();
-        receive_file(&mut stream, &target, "Empfänger PC")
+        receive_file(&mut stream, &target, "Empfänger PC", &events)
     });
 
     // falscher sender: kündigt "richtig" an, schickt aber "falsch!"

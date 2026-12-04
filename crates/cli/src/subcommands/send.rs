@@ -28,9 +28,15 @@ pub fn send(args: &SendArgs) -> anyhow::Result<()> {
         for event in rx {
             match event {
                 TransferEvent::Connected { peer } => print!("DEBUG: Verbunden mit {peer}!"),
+                TransferEvent::Progress {
+                    done_chunks,
+                    total_chunks,
+                } => {
+                    print!("\r{done_chunks}/{total_chunks} Chunks");
+                    let _ = std::io::stdout().flush();
+                }
                 TransferEvent::Finished => println!("DEBUG: Done!"),
                 // Später kommt nen Ladebalken oder so dazu
-                TransferEvent::Progress { .. } => {}
             }
         }
     });
@@ -96,10 +102,18 @@ pub fn send_file(
                 },
             )?;
         }
+        // fortschritt melden, auch für schon vorhandene Chunks
+        let _ = events.send(TransferEvent::Progress {
+            done_chunks: index + 1,
+            total_chunks: digest.chunk_hashes.len(),
+        });
     }
 
     match read_message(stream)? {
-        Message::Done { manifest_hash } if manifest_hash == digest.manifest_hash => Ok(()),
+        Message::Done { manifest_hash } if manifest_hash == digest.manifest_hash => {
+            let _ = events.send(TransferEvent::Finished);
+            Ok(())
+        }
         Message::Done { .. } => bail!("Empfänger meldet einen anderen Datei-Hash"),
         Message::Error { code, message } => bail!("Fehler von {peer}: {code:?} {message}"),
         other => bail!("unerwartete Nachricht statt Done: {other:?}"),

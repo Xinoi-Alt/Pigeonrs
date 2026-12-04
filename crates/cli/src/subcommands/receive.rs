@@ -1,9 +1,11 @@
+use super::TransferEvent;
 use std::fs;
 use std::fs::File;
 use std::io::{self, Read, Write};
 use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
+use std::sync::mpsc::Sender;
 use std::thread;
 
 use anyhow::bail;
@@ -37,12 +39,18 @@ pub fn receive(args: &ReceiveArgs) -> anyhow::Result<()> {
             print_event(event);
         }
     });
+    let (transfer_tx, transfer_rx) = mpsc::channel();
+    thread::spawn(move || {
+        for event in transfer_rx {
+            print_transfer_event(event);
+        }
+    });
 
     // serve läuft für immer und ruft für jede verbindung den handler in einem neuen thread auf
     serve(
         (Ipv4Addr::UNSPECIFIED, args.port),
         move |id, mut stream, _events| {
-            let path = receive_file(&mut stream, &dir, &name)
+            let path = receive_file(&mut stream, &dir, &name, &transfer_tx)
                 .map_err(|e| io::Error::other(format!("{e:#}")))?;
             println!("[{id}] Fertig: {} empfangen", path.display());
             Ok(())
@@ -65,11 +73,26 @@ fn print_event(event: Event) {
     }
 }
 
+fn print_transfer_event(event: TransferEvent) {
+    match event {
+        TransferEvent::Connected { peer } => println!("Verbunden mit {peer}"),
+        TransferEvent::Progress {
+            done_chunks,
+            total_chunks,
+        } => {
+            print!("\r{done_chunks}/{total_chunks} Chunks");
+            let _ = std::io::stdout().flush();
+        }
+        TransferEvent::Finished => println!(),
+    }
+}
+
 /// ablauf beim empfänger: hello → offer checken → accept oder reject → chunks checken und schreiben → done
 pub fn receive_file(
     stream: &mut (impl Read + Write),
     target_dir: &Path,
     device_name: &str,
+    events: &Sender<TransferEvent>,
 ) -> anyhow::Result<PathBuf> {
     let peer = hello_as_receiver(stream, device_name)?;
     println!("Verbunden mit {peer}");
@@ -143,6 +166,7 @@ pub fn receive_file(
                 &file_name,
                 &chunk_hashes,
                 manifest_hash,
+                events,
             )
         });
     // check if Thread terminated with error
@@ -152,6 +176,7 @@ pub fn receive_file(
     }
 
     write_message(stream, &Message::Done { manifest_hash })?;
+    let _ = events.send(TransferEvent::Finished);
 
     Ok(path)
 }
@@ -164,6 +189,7 @@ fn receive_chunks(
     file_name: &str,
     chunk_hashes: &[[u8; 32]],
     manifest_hash: [u8; 32],
+    events: &Sender<TransferEvent>,
 ) -> anyhow::Result<()> {
     for (expected, chunk_hash) in chunk_hashes.iter().enumerate() {
         let (index, data) = match read_message(stream)? {
@@ -179,6 +205,10 @@ fn receive_chunks(
             bail!("Chunk {index} ist fehlerhaft");
         }
         write_block(&mut file, &data)?;
+        let _ = events.send(TransferEvent::Progress {
+            done_chunks: expected + 1,
+            total_chunks: chunk_hashes.len(),
+        });
     }
     drop(file);
 
