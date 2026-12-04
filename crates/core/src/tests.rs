@@ -1,4 +1,5 @@
 use super::*;
+use crate::file_writer::create_file;
 use std::io::Cursor;
 
 fn test_data(len: usize) -> Vec<u8> {
@@ -68,4 +69,18 @@ fn fehlende_datei_nennt_den_pfad() {
     let err = hash_file(Path::new("gibt-es-nicht.bin")).unwrap_err();
     assert!(matches!(err, CoreError::Open { .. }));
     assert!(err.to_string().contains("gibt-es-nicht.bin"));
+}
+
+// race condition checken
+#[test]
+fn create_file_refuses_existing_file() {
+    let dir = std::env::temp_dir().join("pigeonrs_test_create_new");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+
+    create_file(&dir, "a.txt").unwrap();
+    assert!(matches!(
+        create_file(&dir, "a.txt"),
+        Err(CoreError::AlreadyExists { .. })
+    ));
 }

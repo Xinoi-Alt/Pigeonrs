@@ -32,6 +32,9 @@ pub enum CoreError {
 
     #[error("file hash does not match")]
     HashMismatch,
+
+    #[error("file already exists: {path}")]
+    AlreadyExists { path: PathBuf },
 }
 
 pub type Result<T> = std::result::Result<T, CoreError>;

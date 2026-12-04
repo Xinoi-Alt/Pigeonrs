@@ -1,17 +1,20 @@
 use crate::error::{CoreError, Result};
 use crate::hashing::hash_file;
-use std::fs::File;
-use std::io::Write;
+use std::fs::{File, OpenOptions};
+use std::io::{ErrorKind, Write};
 use std::path::Path;
 
 //Legt die Datei im Zielordner an, join klebt Ordner und Dateinamen zusammen
+// bei zwei Verbindungen mit demselben Dateinamen gewinnt nur eine
 pub fn create_file(target_dir: &Path, file_name: &str) -> Result<File> {
     let path = target_dir.join(file_name);
-    let file = match File::create(&path) {
-        Ok(file) => file,
-        Err(source) => return Err(CoreError::Create { path, source }),
-    };
-    Ok(file)
+
+    // atomares prüfen und anlegen der Datei vom Betriebssystem
+    match OpenOptions::new().write(true).create_new(true).open(&path) {
+        Ok(file) => Ok(file),
+        Err(e) if e.kind() == ErrorKind::AlreadyExists => Err(CoreError::AlreadyExists { path }),
+        Err(source) => Err(CoreError::Create { path, source }),
+    }
 }
 
 //Schreibt einen Block hinten an die Datei

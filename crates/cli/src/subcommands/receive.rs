@@ -1,4 +1,5 @@
 use std::fs;
+use std::fs::File;
 use std::io::{self, Read, Write};
 use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
@@ -6,6 +7,7 @@ use std::sync::mpsc;
 use std::thread;
 
 use anyhow::bail;
+use pigeonrs_core::CoreError;
 use pigeonrs_core::file_writer::{create_file, verify_file, write_block};
 use pigeonrs_core::hashing::hash_chunk;
 use pigeonrs_protocol::{
@@ -108,27 +110,46 @@ pub fn receive_file(
         bail!("Chunk-Größe oder Anzahl der Chunk-Hashes passt nicht");
     }
 
+    // Datei wird vor dem Accept angelegt und nicht erst beim ersten chunk
+    // Bei Datei mit gleichem Namen -> direkt ein Reject
     let path = target_dir.join(&file_name);
-    if path.exists() {
-        write_message(
-            stream,
-            &Message::Reject {
-                reason: RejectReason::FileExists,
-            },
-        )?;
-        bail!("{} gibt es schon, Übertragung abgelehnt", path.display());
-    }
+    let file = match create_file(target_dir, &file_name) {
+        Ok(file) => file,
+        Err(CoreError::AlreadyExists { path }) => {
+            write_message(
+                stream,
+                &Message::Reject {
+                    reason: RejectReason::FileExists,
+                },
+            )?;
+            bail!("{} its schon vorhanden!", path.display());
+        }
+        Err(e) => return Err(e.into()),
+    };
 
     // resume gibt's noch nicht, also bitmap komplett 0 = wir wollen alle chunks
     let have = vec![0u8; chunk_hashes.len().div_ceil(8)];
-    write_message(stream, &Message::Accept { have })?;
 
-    // ab hier liegt eine datei auf der platte, geht was schief wird sie wieder gelöscht,
-    // sonst wird der nächste versuch mit FileExists abgelehnt
-    if let Err(e) = receive_chunks(stream, target_dir, &file_name, &chunk_hashes, manifest_hash) {
+    // ab hier gehört file diesen thread: bei Fehler löschen
+    // store result from Thread
+    let result = write_message(stream, &Message::Accept { have })
+        .map_err(anyhow::Error::from)
+        .and_then(|()| {
+            receive_chunks(
+                stream,
+                file,
+                target_dir,
+                &file_name,
+                &chunk_hashes,
+                manifest_hash,
+            )
+        });
+    // check if Thread terminated with error
+    if let Err(e) = result {
         let _ = fs::remove_file(&path);
         return Err(e);
     }
+
     write_message(stream, &Message::Done { manifest_hash })?;
 
     Ok(path)
@@ -137,12 +158,12 @@ pub fn receive_file(
 /// legt die datei an, empfängt alle chunks, prüft sie und checkt am ende den hash der ganzen datei
 fn receive_chunks(
     stream: &mut (impl Read + Write),
+    mut file: File,
     target_dir: &Path,
     file_name: &str,
     chunk_hashes: &[[u8; 32]],
     manifest_hash: [u8; 32],
 ) -> anyhow::Result<()> {
-    let mut file = create_file(target_dir, file_name)?;
     for (expected, chunk_hash) in chunk_hashes.iter().enumerate() {
         let (index, data) = match read_message(stream)? {
             Message::Chunk { index, data } => (index, data),
