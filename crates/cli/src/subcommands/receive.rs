@@ -1,3 +1,4 @@
+use std::fs;
 use std::io::{self, Read, Write};
 use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
@@ -60,6 +61,7 @@ fn print_event(event: Event) {
         Event::Disconnected { error: None, .. } | Event::Received { .. } => {}
     }
 }
+
 /// ablauf beim empfänger: hello → offer checken → accept oder reject → chunks checken und schreiben → done
 pub fn receive_file(
     stream: &mut (impl Read + Write),
@@ -121,7 +123,26 @@ pub fn receive_file(
     let have = vec![0u8; chunk_hashes.len().div_ceil(8)];
     write_message(stream, &Message::Accept { have })?;
 
-    let mut file = create_file(target_dir, &file_name)?;
+    // ab hier liegt eine datei auf der platte, geht was schief wird sie wieder gelöscht,
+    // sonst wird der nächste versuch mit FileExists abgelehnt
+    if let Err(e) = receive_chunks(stream, target_dir, &file_name, &chunk_hashes, manifest_hash) {
+        let _ = fs::remove_file(&path);
+        return Err(e);
+    }
+    write_message(stream, &Message::Done { manifest_hash })?;
+
+    Ok(path)
+}
+
+/// legt die datei an, empfängt alle chunks, prüft sie und checkt am ende den hash der ganzen datei
+fn receive_chunks(
+    stream: &mut (impl Read + Write),
+    target_dir: &Path,
+    file_name: &str,
+    chunk_hashes: &[[u8; 32]],
+    manifest_hash: [u8; 32],
+) -> anyhow::Result<()> {
+    let mut file = create_file(target_dir, file_name)?;
     for (expected, chunk_hash) in chunk_hashes.iter().enumerate() {
         let (index, data) = match read_message(stream)? {
             Message::Chunk { index, data } => (index, data),
@@ -139,13 +160,11 @@ pub fn receive_file(
     }
     drop(file);
 
-    if verify_file(target_dir, &file_name, manifest_hash).is_err() {
+    if verify_file(target_dir, file_name, manifest_hash).is_err() {
         send_error(stream, ErrorCode::HashMismatch, "file hash does not match");
         bail!("Datei-Hash stimmt nicht");
     }
-    write_message(stream, &Message::Done { manifest_hash })?;
-
-    Ok(path)
+    Ok(())
 }
 
 /// nur ein normaler dateiname ist erlaubt: keine ordner, kein `..`, nicht leer, max 255 byte.
