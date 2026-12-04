@@ -1,7 +1,9 @@
+use crate::subcommands::TransferEvent;
 use std::fs::File;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::path::Path;
+use std::sync::mpsc::Sender;
 
 use anyhow::{Context, bail};
 use pigeonrs_core::hashing::hash_file;
@@ -20,7 +22,21 @@ pub fn send(args: &SendArgs) -> anyhow::Result<()> {
 
     let mut stream =
         TcpStream::connect(addr).with_context(|| format!("Verbindung zu {addr} fehlgeschlagen"))?;
-    send_file(&mut stream, &args.file, &device_name())?;
+
+    let (tx, rx) = std::sync::mpsc::channel();
+    let printer = std::thread::spawn(move || {
+        for event in rx {
+            match event {
+                TransferEvent::Connected { peer } => print!("DEBUG: Verbunden mit {peer}!"),
+                TransferEvent::Finished => println!("DEBUG: Done!"),
+                // Später kommt nen Ladebalken oder so dazu
+                TransferEvent::Progress { .. } => {}
+            }
+        }
+    });
+    send_file(&mut stream, &args.file, &device_name(), &tx)?;
+    drop(tx);
+    printer.join().unwrap();
 
     println!("Fertig: {} wurde übertragen", args.file.display());
     Ok(())
@@ -31,6 +47,7 @@ pub fn send_file(
     stream: &mut (impl Read + Write),
     path: &Path,
     device_name: &str,
+    events: &Sender<TransferEvent>,
 ) -> anyhow::Result<()> {
     // erstmal alle hashes ausrechnen, dafür wird die datei einmal komplett gelesen
     let digest = hash_file(path)?;
@@ -41,7 +58,7 @@ pub fn send_file(
         .to_string();
 
     let peer = hello_as_sender(stream, device_name)?;
-    println!("Verbunden mit {peer}");
+    let _ = events.send(TransferEvent::Connected { peer: peer.clone() });
 
     write_message(
         stream,
