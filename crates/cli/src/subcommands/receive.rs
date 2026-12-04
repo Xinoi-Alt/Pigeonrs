@@ -14,7 +14,9 @@ use pigeonrs_protocol::{
     ErrorCode, MAX_CHUNK_SIZE, MAX_FILE_NAME_LEN, MAX_FILE_SIZE, MIN_CHUNK_SIZE, Message,
     RejectReason,
 };
-use pigeonrs_transport::{Event, hello_as_receiver, read_message, serve, write_message};
+use pigeonrs_transport::{
+    Event, hello_as_receiver, read_message, send_error, serve, write_message,
+};
 
 use super::device_name;
 use crate::ReceiveArgs;
@@ -196,15 +198,4 @@ fn is_safe_file_name(name: &str) -> bool {
         && name != "."
         && name != ".."
         && !name.contains(['/', '\\'])
-}
-
-/// schickt ein error an die gegenseite, wenn das nicht klappt ist die verbindung eh schon weg
-fn send_error(stream: &mut impl Write, code: ErrorCode, message: &str) {
-    let _ = write_message(
-        stream,
-        &Message::Error {
-            code,
-            message: message.to_string(),
-        },
-    );
 }

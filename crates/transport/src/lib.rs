@@ -2,7 +2,7 @@ mod error;
 pub use error::{Result, TransportError};
 
 mod framing;
-pub use framing::{read_message, write_message};
+pub use framing::{read_message, send_error, write_message};
 
 mod handshake;
 pub use handshake::{hello_as_receiver, hello_as_sender};
