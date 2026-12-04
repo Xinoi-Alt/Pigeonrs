@@ -1,6 +1,8 @@
-use std::io::{Read, Write};
-use std::net::{Ipv4Addr, TcpListener};
+use std::io::{self, Read, Write};
+use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
+use std::sync::mpsc;
+use std::thread;
 
 use anyhow::bail;
 use pigeonrs_core::file_writer::{create_file, verify_file, write_block};
@@ -9,28 +11,55 @@ use pigeonrs_protocol::{
     ErrorCode, MAX_CHUNK_SIZE, MAX_FILE_NAME_LEN, MAX_FILE_SIZE, MIN_CHUNK_SIZE, Message,
     RejectReason,
 };
-use pigeonrs_transport::{hello_as_receiver, read_message, write_message};
+use pigeonrs_transport::{Event, hello_as_receiver, read_message, serve, write_message};
 
 use super::device_name;
 use crate::ReceiveArgs;
 
-/// `pigeonrs receive`: wartet auf eine verbindung und speichert die datei, die reinkommt
+/// `pigeonrs receive`: lauscht dauerhaft und nimmt jede verbindung in einem eigenen thread an
 pub fn receive(args: &ReceiveArgs) -> anyhow::Result<()> {
-    let listener = TcpListener::bind((Ipv4Addr::UNSPECIFIED, args.port))?;
+    let dir = args.dir.clone();
+    let name = device_name();
     println!(
         "Warte auf Port {} … Dateien landen in {}",
         args.port,
-        args.dir.display()
+        dir.display()
     );
 
-    let (mut stream, addr) = listener.accept()?;
-    println!("Verbindung von {addr}");
+    // serve meldet über den channel was passiert, das geben wir in einem eigenen thread aus
+    let (events_tx, events_rx) = mpsc::channel();
+    thread::spawn(move || {
+        for event in events_rx {
+            print_event(event);
+        }
+    });
 
-    let path = receive_file(&mut stream, &args.dir, &device_name())?;
-    println!("Fertig: {} empfangen", path.display());
+    // serve läuft für immer und ruft für jede verbindung den handler in einem neuen thread auf
+    serve(
+        (Ipv4Addr::UNSPECIFIED, args.port),
+        move |id, mut stream, _events| {
+            let path = receive_file(&mut stream, &dir, &name)
+                .map_err(|e| io::Error::other(format!("{e:#}")))?;
+            println!("[{id}] Fertig: {} empfangen", path.display());
+            Ok(())
+        },
+        events_tx,
+    )?;
     Ok(())
 }
 
+/// gibt die events von serve aus, die unwichtigen werden ignoriert
+fn print_event(event: Event) {
+    match event {
+        Event::Connected { id, peer } => println!("[{id}] Verbindung von {peer}"),
+        Event::Disconnected {
+            id,
+            error: Some(error),
+        } => eprintln!("[{id}] Abgebrochen: {error}"),
+        Event::AcceptFailed { error } => eprintln!("Verbindung annehmen fehlgeschlagen: {error}"),
+        Event::Disconnected { error: None, .. } | Event::Received { .. } => {}
+    }
+}
 /// ablauf beim empfänger: hello → offer checken → accept oder reject → chunks checken und schreiben → done
 pub fn receive_file(
     stream: &mut (impl Read + Write),
