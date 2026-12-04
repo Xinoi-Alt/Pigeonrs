@@ -5,12 +5,10 @@ pub mod send;
 
 use pigeonrs_protocol::MAX_DEVICE_NAME_LEN;
 
-/// Name dieses Geräts für das Hello: Rechnername aus der Umgebung
-/// (Windows: COMPUTERNAME, Linux/macOS: HOSTNAME), sonst ein Platzhalter.
+// Name des Geräts für Hello
+// Env-Var geht nicht, da Shell Variable nicht an Programme weitergegeben wird.
 pub fn device_name() -> String {
-    let name = std::env::var("COMPUTERNAME")
-        .or_else(|_| std::env::var("HOSTNAME"))
-        .unwrap_or_default();
+    let name = gethostname::gethostname().to_string_lossy().into_owned();
 
     if name.is_empty() || name.len() > MAX_DEVICE_NAME_LEN {
         "pigeonrs".to_string()
