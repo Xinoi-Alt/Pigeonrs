@@ -4,12 +4,12 @@ use clap::error::ErrorKind;
 
 #[test]
 fn cli_definition_is_valid() {
-    CLI::command().debug_assert();
+    Cli::command().debug_assert();
 }
 
 #[test]
 fn send_args_with_peer() {
-    let cli = CLI::try_parse_from(["pigeonrs", "send", "testfile1.tf", "testpeer1"]).unwrap();
+    let cli = Cli::try_parse_from(["pigeonrs", "send", "testfile1.tf", "testpeer1"]).unwrap();
     let Commands::Send(args) = cli.command else {
         panic!("Befehl send erwartet!");
     };
@@ -28,7 +28,7 @@ fn send_args_with_peer() {
 
 #[test]
 fn send_args_with_ip() {
-    let cli = CLI::try_parse_from(["pigeonrs", "send", "testfile1.tf", "--ip", "192.168.178.35"])
+    let cli = Cli::try_parse_from(["pigeonrs", "send", "testfile1.tf", "--ip", "192.168.178.35"])
         .unwrap();
     let Commands::Send(args) = cli.command else {
         panic!("Befehl send erwartet!");
@@ -48,7 +48,7 @@ fn send_args_with_ip() {
 
 #[test]
 fn send_peer_and_ip_conflict() {
-    let err = CLI::try_parse_from(["pigeonrs", "send", "foto.jpg", "anna", "--ip", "10.0.0.2"])
+    let err = Cli::try_parse_from(["pigeonrs", "send", "foto.jpg", "anna", "--ip", "10.0.0.2"])
         .err()
         .expect("sollte fehlschlagen");
 
