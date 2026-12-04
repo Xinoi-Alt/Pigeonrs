@@ -27,7 +27,7 @@ pub fn send(args: &SendArgs) -> anyhow::Result<()> {
     let printer = std::thread::spawn(move || {
         for event in rx {
             match event {
-                TransferEvent::Connected { peer } => print!("DEBUG: Verbunden mit {peer}!"),
+                TransferEvent::Connected { peer } => println!("DEBUG: Verbunden mit {peer}!"),
                 TransferEvent::Progress {
                     done_chunks,
                     total_chunks,
@@ -35,14 +35,17 @@ pub fn send(args: &SendArgs) -> anyhow::Result<()> {
                     print!("\r{done_chunks}/{total_chunks} Chunks");
                     let _ = std::io::stdout().flush();
                 }
-                TransferEvent::Finished => println!("DEBUG: Done!"),
-                // Später kommt nen Ladebalken oder so dazu
+                TransferEvent::Finished => println!(),
             }
         }
     });
-    send_file(&mut stream, &args.file, &device_name(), &tx)?;
+    let result = send_file(&mut stream, &args.file, &device_name(), &tx);
     drop(tx);
-    printer.join().unwrap();
+    let _ = printer.join();
+    if result.is_err() {
+        eprintln!();
+    }
+    result?;
 
     println!("Fertig: {} wurde übertragen", args.file.display());
     Ok(())
