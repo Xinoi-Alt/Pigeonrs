@@ -7,8 +7,10 @@ use std::time::Duration;
 
 mod error;
 mod message;
+mod peers;
 pub use error::{DiscoveryError, Result};
 pub use message::{Announce, MAGIC, MAX_NAME_LEN, MAX_PACKET_LEN, VERSION};
+pub use peers::{Peer, PeerList};
 
 /// UDP-Port, auf dem alle Geräte Discovery-Pakete senden und empfangen (aus protocol)
 pub const DISCOVERY_PORT: u16 = pigeonrs_protocol::UDP_PORT;
