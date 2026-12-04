@@ -36,21 +36,3 @@ pub fn verify_file(target_dir: &Path, file_name: &str, expected_hash: [u8; 32]) 
 
     Ok(())
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::hashing::{compute_manifest_hash, hash_chunk};
-
-    //Datei schreiben, danach passt der richtige Hash und ein falscher nicht
-    #[test]
-    fn written_file_is_verified() {
-        let dir = std::env::temp_dir();
-        let mut file = create_file(&dir, "pigeonrs_test.txt").unwrap();
-        write_block(&mut file, b"hallo").unwrap();
-
-        let hash = compute_manifest_hash(&[hash_chunk(b"hallo")]);
-        assert!(verify_file(&dir, "pigeonrs_test.txt", hash).is_ok());
-        assert!(verify_file(&dir, "pigeonrs_test.txt", [0u8; 32]).is_err());
-    }
-}

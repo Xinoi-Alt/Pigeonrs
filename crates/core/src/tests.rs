@@ -1,6 +1,8 @@
 use super::*;
-use crate::file_writer::create_file;
+use crate::file_writer::{create_file, verify_file, write_block};
+use crate::hashing::{compute_manifest_hash, hash_chunk};
 use std::io::Cursor;
+use std::path::PathBuf;
 
 fn test_data(len: usize) -> Vec<u8> {
     (0..len).map(|i| (i % 251) as u8).collect()
@@ -15,6 +17,24 @@ impl<R: Read> Read for ShortReader<R> {
         let n = buf.len().min(self.max);
         self.inner.read(&mut buf[..n])
     }
+}
+
+fn temp_dir(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("pigeonrs_test_{name}"));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+#[test]
+fn written_file_is_verified() {
+    let dir = temp_dir("written_file");
+    let mut file = create_file(&dir, "pigeonrs_test.txt").unwrap();
+    write_block(&mut file, b"hallo").unwrap();
+
+    let hash = compute_manifest_hash(&[hash_chunk(b"hallo")]);
+    assert!(verify_file(&dir, "pigeonrs_test.txt", hash).is_ok());
+    assert!(verify_file(&dir, "pigeonrs_test.txt", [0u8; 32]).is_err());
 }
 
 fn assert_digest_correct(len: usize, chunk_size: u32) {
