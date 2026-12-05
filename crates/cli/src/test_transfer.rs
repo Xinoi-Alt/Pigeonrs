@@ -95,20 +95,15 @@ fn existing_file_is_rejected() {
     let source = send_dir.join("da.txt");
     fs::write(&source, b"neu").unwrap();
 
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let addr = listener.local_addr().unwrap();
-    let target = recv_dir.clone();
-    let receiver = thread::spawn(move || {
-        let (events, _rx) = mpsc::channel();
-        let (mut stream, _) = listener.accept().unwrap();
-        receive_file(&mut stream, &target, "Empfänger PC", &events)
-    });
+    // sender und empfänger laufen jeweils in einem eigenen thread, mit timeout
+    let (addr, receiver) = spawn_receiver(recv_dir.clone());
+    let sender = spawn_sender(addr, source);
 
-    let mut stream = TcpStream::connect(addr).unwrap();
-    let sent = send_file(&mut stream, &source, "Sender PC", &mpsc::channel().0);
+    let sent = sender.join().unwrap();
+    let received = receiver.join().unwrap();
 
     assert!(sent.unwrap_err().to_string().contains("FileExists"));
-    assert!(receiver.join().unwrap().is_err());
+    assert!(received.is_err());
     // die alte datei muss unverändert bleiben
     assert_eq!(fs::read(recv_dir.join("da.txt")).unwrap(), b"alt");
 }
@@ -122,11 +117,13 @@ fn broken_chunk_leaves_no_file_behind() {
     let receiver = thread::spawn(move || {
         let (events, _rx) = mpsc::channel();
         let (mut stream, _) = listener.accept().unwrap();
+        stream.set_read_timeout(Some(TIMEOUT)).unwrap();
         receive_file(&mut stream, &target, "Empfänger PC", &events)
     });
 
     // falscher sender: kündigt "richtig" an, schickt aber "falsch!"
     let mut stream = TcpStream::connect(addr).unwrap();
+    stream.set_read_timeout(Some(TIMEOUT)).unwrap();
     hello_as_sender(&mut stream, "Sender PC").unwrap();
     let offer = Message::Offer {
         file_name: "kaputt.txt".to_string(),

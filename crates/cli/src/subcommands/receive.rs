@@ -95,7 +95,7 @@ pub fn receive_file(
     events: &Sender<TransferEvent>,
 ) -> anyhow::Result<PathBuf> {
     let peer = hello_as_receiver(stream, device_name)?;
-    println!("Verbunden mit {peer}");
+    let _ = events.send(TransferEvent::Connected { peer });
 
     let (file_name, file_size, chunk_size, chunk_hashes, manifest_hash) =
         match read_message(stream)? {
@@ -146,7 +146,7 @@ pub fn receive_file(
                     reason: RejectReason::FileExists,
                 },
             )?;
-            bail!("{} its schon vorhanden!", path.display());
+            bail!("{} ist schon vorhanden!", path.display());
         }
         Err(e) => return Err(e.into()),
     };
@@ -181,7 +181,7 @@ pub fn receive_file(
     Ok(path)
 }
 
-/// legt die datei an, empfängt alle chunks, prüft sie und checkt am ende den hash der ganzen datei
+/// empfängt alle chunks, prüft sie und checkt am ende den hash der ganzen datei
 fn receive_chunks(
     stream: &mut (impl Read + Write),
     mut file: File,

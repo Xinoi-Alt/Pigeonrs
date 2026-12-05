@@ -27,7 +27,7 @@ pub fn send(args: &SendArgs) -> anyhow::Result<()> {
     let printer = std::thread::spawn(move || {
         for event in rx {
             match event {
-                TransferEvent::Connected { peer } => println!("DEBUG: Verbunden mit {peer}!"),
+                TransferEvent::Connected { peer } => println!("Verbunden mit {peer}!"),
                 TransferEvent::Progress {
                     done_chunks,
                     total_chunks,
