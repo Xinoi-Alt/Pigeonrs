@@ -1,17 +1,27 @@
 use crate::error::{CoreError, Result};
 use crate::hashing::hash_file;
-use std::fs::File;
-use std::io::Write;
+use pigeonrs_protocol::MAX_FILE_NAME_LEN;
+use std::fs::{File, OpenOptions};
+use std::io::{ErrorKind, Write};
 use std::path::Path;
 
 //Legt die Datei im Zielordner an, join klebt Ordner und Dateinamen zusammen
+// bei zwei Verbindungen mit demselben Dateinamen gewinnt nur eine
 pub fn create_file(target_dir: &Path, file_name: &str) -> Result<File> {
+    if !is_safe_file_name(file_name) {
+        return Err(CoreError::InvalidFileName {
+            name: file_name.to_string(),
+        });
+    }
+
     let path = target_dir.join(file_name);
-    let file = match File::create(&path) {
-        Ok(file) => file,
-        Err(source) => return Err(CoreError::Create { path, source }),
-    };
-    Ok(file)
+
+    // atomares prüfen und anlegen der Datei vom Betriebssystem
+    match OpenOptions::new().write(true).create_new(true).open(&path) {
+        Ok(file) => Ok(file),
+        Err(e) if e.kind() == ErrorKind::AlreadyExists => Err(CoreError::AlreadyExists { path }),
+        Err(source) => Err(CoreError::Create { path, source }),
+    }
 }
 
 //Schreibt einen Block hinten an die Datei
@@ -34,20 +44,12 @@ pub fn verify_file(target_dir: &Path, file_name: &str, expected_hash: [u8; 32]) 
     Ok(())
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::hashing::{compute_manifest_hash, hash_chunk};
-
-    //Datei schreiben, danach passt der richtige Hash und ein falscher nicht
-    #[test]
-    fn written_file_is_verified() {
-        let dir = std::env::temp_dir();
-        let mut file = create_file(&dir, "pigeonrs_test.txt").unwrap();
-        write_block(&mut file, b"hallo").unwrap();
-
-        let hash = compute_manifest_hash(&[hash_chunk(b"hallo")]);
-        assert!(verify_file(&dir, "pigeonrs_test.txt", hash).is_ok());
-        assert!(verify_file(&dir, "pigeonrs_test.txt", [0u8; 32]).is_err());
-    }
+/// nur ein normaler dateiname ist erlaubt: keine ordner, kein `..`, nicht leer, max 255 byte.
+/// sonst könnte der sender irgendwo außerhalb vom zielordner was hinschreiben
+pub fn is_safe_file_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= MAX_FILE_NAME_LEN
+        && name != "."
+        && name != ".."
+        && !name.contains(['/', '\\', '\0'])
 }

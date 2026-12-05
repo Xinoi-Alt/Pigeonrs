@@ -1,7 +1,9 @@
+use crate::subcommands::TransferEvent;
 use std::fs::File;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::path::Path;
+use std::sync::mpsc::Sender;
 
 use anyhow::{Context, bail};
 use pigeonrs_core::hashing::hash_file;
@@ -20,7 +22,30 @@ pub fn send(args: &SendArgs) -> anyhow::Result<()> {
 
     let mut stream =
         TcpStream::connect(addr).with_context(|| format!("Verbindung zu {addr} fehlgeschlagen"))?;
-    send_file(&mut stream, &args.file, &device_name())?;
+
+    let (tx, rx) = std::sync::mpsc::channel();
+    let printer = std::thread::spawn(move || {
+        for event in rx {
+            match event {
+                TransferEvent::Connected { peer } => println!("Verbunden mit {peer}!"),
+                TransferEvent::Progress {
+                    done_chunks,
+                    total_chunks,
+                } => {
+                    print!("\r{done_chunks}/{total_chunks} Chunks");
+                    let _ = std::io::stdout().flush();
+                }
+                TransferEvent::Finished => println!(),
+            }
+        }
+    });
+    let result = send_file(&mut stream, &args.file, &device_name(), &tx);
+    drop(tx);
+    let _ = printer.join();
+    if result.is_err() {
+        eprintln!();
+    }
+    result?;
 
     println!("Fertig: {} wurde übertragen", args.file.display());
     Ok(())
@@ -31,6 +56,7 @@ pub fn send_file(
     stream: &mut (impl Read + Write),
     path: &Path,
     device_name: &str,
+    events: &Sender<TransferEvent>,
 ) -> anyhow::Result<()> {
     // erstmal alle hashes ausrechnen, dafür wird die datei einmal komplett gelesen
     let digest = hash_file(path)?;
@@ -41,7 +67,7 @@ pub fn send_file(
         .to_string();
 
     let peer = hello_as_sender(stream, device_name)?;
-    println!("Verbunden mit {peer}");
+    let _ = events.send(TransferEvent::Connected { peer: peer.clone() });
 
     write_message(
         stream,
@@ -79,10 +105,18 @@ pub fn send_file(
                 },
             )?;
         }
+        // fortschritt melden, auch für schon vorhandene Chunks
+        let _ = events.send(TransferEvent::Progress {
+            done_chunks: index + 1,
+            total_chunks: digest.chunk_hashes.len(),
+        });
     }
 
     match read_message(stream)? {
-        Message::Done { manifest_hash } if manifest_hash == digest.manifest_hash => Ok(()),
+        Message::Done { manifest_hash } if manifest_hash == digest.manifest_hash => {
+            let _ = events.send(TransferEvent::Finished);
+            Ok(())
+        }
         Message::Done { .. } => bail!("Empfänger meldet einen anderen Datei-Hash"),
         Message::Error { code, message } => bail!("Fehler von {peer}: {code:?} {message}"),
         other => bail!("unerwartete Nachricht statt Done: {other:?}"),

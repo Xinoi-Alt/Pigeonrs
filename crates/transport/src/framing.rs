@@ -1,4 +1,4 @@
-use pigeonrs_protocol::{MAX_MESSAGE_LEN, Message};
+use pigeonrs_protocol::{ErrorCode, MAX_MESSAGE_LEN, Message};
 use std::io::{Read, Write};
 
 use crate::{Result, TransportError};
@@ -23,6 +23,18 @@ pub fn write_message(writer: &mut impl Write, message: &Message) -> Result<()> {
     writer.write_all(&frame)?;
     writer.flush()?;
     Ok(())
+}
+
+// Schickt Error and Gegenseitea
+// Geht mit &str und String
+pub fn send_error(writer: &mut impl Write, code: ErrorCode, message: impl Into<String>) {
+    let _ = write_message(
+        writer,
+        &Message::Error {
+            code,
+            message: message.into(),
+        },
+    );
 }
 
 //Packt eine Nachricht aus: zuerst 4 Byte Länge lesen, dann genauso viele Bytes

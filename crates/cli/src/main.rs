@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 #[derive(Parser)]
 #[command(name = "pigeonrs", version = "0.1", about = "Send files locally", long_about = None)]
-struct CLI {
+struct Cli {
     #[command(subcommand)]
     command: Commands,
 }
@@ -54,7 +54,7 @@ struct Target {
 }
 
 fn main() -> anyhow::Result<()> {
-    let cli = CLI::parse();
+    let cli = Cli::parse();
 
     match &cli.command {
         Commands::Send(args) => subcommands::send::send(args),

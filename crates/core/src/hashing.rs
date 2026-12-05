@@ -53,7 +53,7 @@ pub fn hash_reader<R: Read>(mut r: R, chunk_size: u32) -> Result<FileDigest> {
 
     Ok(FileDigest {
         file_size,
-        chunk_size: chunk_size as u32,
+        chunk_size,
         chunk_hashes,
         manifest_hash,
     })
