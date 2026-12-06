@@ -1,5 +1,6 @@
 use crate::error::{CoreError, Result};
-use crate::hashing::hash_file;
+use crate::hashing::{hash_file, hash_file_with_chunk_size};
+use crate::manifest::Manifest;
 use std::fs::File;
 use std::io::Write;
 use std::path::Path;
@@ -28,6 +29,18 @@ pub fn verify_file(target_dir: &Path, file_name: &str, expected_hash: [u8; 32]) 
     let digest = hash_file(&path)?;
 
     if digest.manifest_hash != expected_hash {
+        return Err(CoreError::HashMismatch);
+    }
+
+    Ok(())
+}
+
+///Prüft die fertige Datei gegen das Manifest aus dem Offer
+pub fn verify_manifest(target_dir: &Path, file_name: &str, manifest: &Manifest) -> Result<()> {
+    let path = target_dir.join(file_name);
+    let actual = hash_file_with_chunk_size(&path, manifest.chunk_size)?;
+
+    if &actual != manifest {
         return Err(CoreError::HashMismatch);
     }
 
