@@ -1,5 +1,5 @@
 use crate::error::{CoreError, Result};
-use crate::hashing::{hash_file_with_chunk_size};
+use crate::hashing::hash_file_with_chunk_size;
 use crate::manifest::Manifest;
 use std::fs::File;
 use std::io::Write;
