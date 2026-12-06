@@ -1,5 +1,5 @@
 use crate::error::{CoreError, Result};
-use crate::hashing::{hash_file, hash_file_with_chunk_size};
+use crate::hashing::{hash_file_with_chunk_size};
 use crate::manifest::Manifest;
 use std::fs::File;
 use std::io::Write;
@@ -23,18 +23,6 @@ pub fn write_block(file: &mut File, block: &[u8]) -> Result<()> {
     }
 }
 
-//Vergleicht den Hash der Datei mit dem vom Sender, hash_file rechnet manifest_hash aus
-pub fn verify_file(target_dir: &Path, file_name: &str, expected_hash: [u8; 32]) -> Result<()> {
-    let path = target_dir.join(file_name);
-    let digest = hash_file(&path)?;
-
-    if digest.manifest_hash != expected_hash {
-        return Err(CoreError::HashMismatch);
-    }
-
-    Ok(())
-}
-
 ///Prüft die fertige Datei gegen das Manifest aus dem Offer
 pub fn verify_manifest(target_dir: &Path, file_name: &str, manifest: &Manifest) -> Result<()> {
     let path = target_dir.join(file_name);
@@ -50,7 +38,7 @@ pub fn verify_manifest(target_dir: &Path, file_name: &str, manifest: &Manifest) 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::hashing::{compute_manifest_hash, hash_chunk};
+    use crate::hashing::hash_file;
 
     //Datei schreiben, danach passt der richtige Hash und ein falscher nicht
     #[test]
@@ -59,8 +47,11 @@ mod tests {
         let mut file = create_file(&dir, "pigeonrs_test.txt").unwrap();
         write_block(&mut file, b"hallo").unwrap();
 
-        let hash = compute_manifest_hash(&[hash_chunk(b"hallo")]);
-        assert!(verify_file(&dir, "pigeonrs_test.txt", hash).is_ok());
-        assert!(verify_file(&dir, "pigeonrs_test.txt", [0u8; 32]).is_err());
+        let manifest = hash_file(&dir.join("pigeonrs_test.txt")).unwrap();
+        assert!(verify_manifest(&dir, "pigeonrs_test.txt", &manifest).is_ok());
+
+        let mut falsch = manifest.clone();
+        falsch.manifest_hash = [0; 32];
+        assert!(verify_manifest(&dir, "pigeonrs_test.txt", &falsch).is_err());
     }
 }
