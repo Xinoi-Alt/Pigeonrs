@@ -81,3 +81,44 @@ impl Manifest {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pigeonrs_protocol::CHUNK_SIZE;
+
+    const MIB: u64 = 1024 * 1024;
+
+    #[test]
+    fn falscher_manifest_hash_wird_abgelehnt() {
+        let hashes = vec![[1; 32]];
+        let err = Manifest::from_parts(10, CHUNK_SIZE, hashes, [0; 32]).unwrap_err();
+        assert!(matches!(err, CoreError::ManifestHashMissmatch));
+    }
+
+    #[test]
+    fn falsche_anzahl_chunk_hashes_wird_abgelehnt() {
+        // 2,5 MiB brauchen 3 Chunks
+        for count in [0, 2, 4] {
+            let hashes = vec![[1; 32]; count];
+            let hash = compute_manifest_hash(&hashes);
+            let err =
+                Manifest::from_parts(2 * MIB + MIB / 2, CHUNK_SIZE, hashes, hash).unwrap_err();
+            assert!(
+                matches!(err, CoreError::ChunkCountMissmatch { expected: 3, found } if found == count),
+                "count={count}: {err:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn chunk_len_nur_der_letzte_chunk_ist_kuerzer() {
+        let size = 2 * MIB + MIB / 2;
+        let manifest = Manifest::from_chunk_hashes(size, CHUNK_SIZE, vec![[7; 32]; 3]).unwrap();
+
+        assert_eq!(manifest.chunk_len(0), Some(MIB as usize));
+        assert_eq!(manifest.chunk_len(1), Some(MIB as usize));
+        assert_eq!(manifest.chunk_len(2), Some((MIB / 2) as usize));
+        assert_eq!(manifest.chunk_len(3), None);
+    }
+}
