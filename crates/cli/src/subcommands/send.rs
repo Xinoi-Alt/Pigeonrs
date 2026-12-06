@@ -33,7 +33,7 @@ pub fn send_file(
     device_name: &str,
 ) -> anyhow::Result<()> {
     // erstmal alle hashes ausrechnen, dafür wird die datei einmal komplett gelesen
-    let digest = hash_file(path)?;
+    let manifest = hash_file(path)?;
     let file_name = path
         .file_name()
         .and_then(|name| name.to_str())
@@ -43,16 +43,7 @@ pub fn send_file(
     let peer = hello_as_sender(stream, device_name)?;
     println!("Verbunden mit {peer}");
 
-    write_message(
-        stream,
-        &Message::Offer {
-            file_name,
-            file_size: digest.file_size,
-            chunk_size: digest.chunk_size,
-            chunk_hashes: digest.chunk_hashes.clone(),
-            manifest_hash: digest.manifest_hash,
-        },
-    )?;
+    write_message(stream, &manifest.to_offer(&file_name))?;
 
     let have = match read_message(stream)? {
         Message::Accept { have } => have,
@@ -63,10 +54,10 @@ pub fn send_file(
 
     // alle chunks der reihe nach schicken, die der empfänger noch nicht hat
     let mut file = File::open(path)?;
-    let chunk_size = digest.chunk_size as u64;
-    for index in 0..digest.chunk_hashes.len() {
-        let offset = index as u64 * chunk_size;
-        let len = chunk_size.min(digest.file_size - offset) as usize;
+    for index in 0..manifest.chunk_count() {
+        let len = manifest
+            .chunk_len(index)
+            .context("Länge des Chunks nicht bekannt")?;
         let mut data = vec![0u8; len];
         file.read_exact(&mut data)?;
 
@@ -82,7 +73,7 @@ pub fn send_file(
     }
 
     match read_message(stream)? {
-        Message::Done { manifest_hash } if manifest_hash == digest.manifest_hash => Ok(()),
+        Message::Done { manifest_hash } if manifest_hash == manifest.manifest_hash => Ok(()),
         Message::Done { .. } => bail!("Empfänger meldet einen anderen Datei-Hash"),
         Message::Error { code, message } => bail!("Fehler von {peer}: {code:?} {message}"),
         other => bail!("unerwartete Nachricht statt Done: {other:?}"),

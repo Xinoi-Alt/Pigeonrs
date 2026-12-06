@@ -1,13 +1,12 @@
 use crate::subcommands::receive::receive_file;
 use crate::subcommands::send::send_file;
+use pigeonrs_core::hashing::{compute_manifest_hash, hash_chunk, hash_reader};
+use pigeonrs_protocol::{CHUNK_SIZE, ErrorCode, MAX_FILE_SIZE, MIN_CHUNK_SIZE, Message};
+use pigeonrs_transport::{hello_as_sender, read_message, write_message};
 use std::fs;
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::thread;
-
-use pigeonrs_core::hashing::hash_chunk;
-use pigeonrs_protocol::{CHUNK_SIZE, ErrorCode, Message};
-use pigeonrs_transport::{hello_as_sender, read_message, write_message};
 
 /// jeder test kriegt seinen eigenen leeren ordner im temp-verzeichnis
 fn temp_dir(name: &str) -> PathBuf {
@@ -108,7 +107,7 @@ fn broken_chunk_leaves_no_file_behind() {
         file_size: 7,
         chunk_size: CHUNK_SIZE,
         chunk_hashes: vec![hash_chunk(b"richtig")],
-        manifest_hash: [0; 32],
+        manifest_hash: compute_manifest_hash(&[hash_chunk(b"richtig")]),
     };
     write_message(&mut stream, &offer).unwrap();
     assert!(matches!(
