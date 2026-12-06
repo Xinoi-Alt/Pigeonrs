@@ -121,7 +121,7 @@ pub fn receive_file(
     }
 
     // resume gibt's noch nicht, also bitmap komplett 0 = wir wollen alle chunks
-    let have = vec![[0u8; manifest::chunk_count().div_ceil(8)]];
+    let have = vec![0u8; manifest.chunk_count().div_ceil(8)];
     write_message(stream, &Message::Accept { have })?;
 
     //ab hier liegt datei im Speicher
@@ -165,7 +165,7 @@ fn receive_chunks(
     }
     drop(file);
 
-    if verify_manifest(target_dir, file_name, manifest_hash).is_err() {
+    if verify_manifest(target_dir, file_name, manifest).is_err() {
         send_error(stream, ErrorCode::HashMismatch, "file hash does not match");
         bail!("Datei-Hash stimmt nicht");
     }

@@ -1,7 +1,7 @@
 use crate::subcommands::receive::receive_file;
 use crate::subcommands::send::send_file;
-use pigeonrs_core::hashing::{compute_manifest_hash, hash_chunk, hash_reader};
-use pigeonrs_protocol::{CHUNK_SIZE, ErrorCode, MAX_FILE_SIZE, MIN_CHUNK_SIZE, Message};
+use pigeonrs_core::hashing::{compute_manifest_hash, hash_chunk};
+use pigeonrs_protocol::{CHUNK_SIZE, ErrorCode, Message};
 use pigeonrs_transport::{hello_as_sender, read_message, write_message};
 use std::fs;
 use std::net::{TcpListener, TcpStream};

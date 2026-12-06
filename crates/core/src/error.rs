@@ -37,10 +37,10 @@ pub enum CoreError {
     FileTooLarge { size: u64 },
 
     #[error("wrong number of chunk hashes: expected {expected}, found {found}")]
-    ChunkCountMismatch { expected: u64, found: usize },
+    ChunkCountMissmatch { expected: u64, found: usize },
 
     #[error("manifest hash does not match the chunk hashes")]
-    ManifestHashMismatch,
+    ManifestHashMissmatch,
 }
 
 pub type Result<T> = std::result::Result<T, CoreError>;
