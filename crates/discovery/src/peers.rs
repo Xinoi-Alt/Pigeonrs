@@ -1,8 +1,10 @@
 //! Liste für alle Geräte die gefunden wurden und bereit sind zu interagieren
 
 use crate::Announce;
+use crate::{DiscoveryError, Result, receive_announce};
 use std::collections::HashMap;
-use std::net::{IpAddr, SocketAddr};
+use std::io;
+use std::net::{IpAddr, SocketAddr, UdpSocket};
 use std::time::{Duration, Instant};
 
 /// 10sekunden statt 2 damit nicht direkt abgebrochen wird wenn nur wenige UDP Pakete verloren gehen
@@ -60,6 +62,40 @@ impl Default for PeerList {
     fn default() -> Self {
         Self::new()
     }
+}
+
+/// wartet auf receive_announce und trägt gefundene Geräte in die Liste ein
+/// bricht nach bestimmter zeit (duration) ab  
+pub fn collect_peers(socket: &UdpSocket, list: &mut PeerList, duration: Duration) -> Result<()> {
+    let deadline = Instant::now() + duration;
+
+    loop {
+        let now = Instant::now();
+        if now >= deadline {
+            break;
+        }
+
+        let remaining = deadline - now;
+        socket
+            .set_read_timeout(Some(remaining))
+            .map_err(|e| DiscoveryError::SetReadTimeout { source: e })?;
+
+        match receive_announce(socket) {
+            Ok((announce, sender)) => list.update(announce, sender, Instant::now()),
+            Err(DiscoveryError::Receive { source })
+                if matches!(
+                    source.kind(),
+                    io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+                ) =>
+            {
+                break;
+            }
+            Err(e) => return Err(e),
+        }
+    }
+
+    list.remove_expired(Instant::now());
+    Ok(())
 }
 
 #[cfg(test)]
