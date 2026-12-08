@@ -5,12 +5,23 @@ pub mod send;
 
 use pigeonrs_protocol::MAX_DEVICE_NAME_LEN;
 
-/// Name dieses Geräts für das Hello: Rechnername aus der Umgebung
-/// (Windows: COMPUTERNAME, Linux/macOS: HOSTNAME), sonst ein Platzhalter.
+#[derive(Debug, Clone, PartialEq)]
+pub enum TransferEvent {
+    /// Hello ausgetauscht, `peer` ist der gerätename der gegenseite
+    Connected { peer: String },
+    /// ein chunk wurde gesendet oder empfangen
+    Progress {
+        done_chunks: usize,
+        total_chunks: usize,
+    },
+    /// datei vollständig übertragen und geprüft
+    Finished,
+}
+
+// Name des Geräts für Hello
+// Env-Var geht nicht, da Shell Variable nicht an Programme weitergegeben wird.
 pub fn device_name() -> String {
-    let name = std::env::var("COMPUTERNAME")
-        .or_else(|_| std::env::var("HOSTNAME"))
-        .unwrap_or_default();
+    let name = gethostname::gethostname().to_string_lossy().into_owned();
 
     if name.is_empty() || name.len() > MAX_DEVICE_NAME_LEN {
         "pigeonrs".to_string()

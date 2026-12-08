@@ -1,18 +1,28 @@
 use crate::error::{CoreError, Result};
 use crate::hashing::hash_file_with_chunk_size;
 use crate::manifest::Manifest;
-use std::fs::File;
-use std::io::Write;
+use pigeonrs_protocol::MAX_FILE_NAME_LEN;
+use std::fs::{File, OpenOptions};
+use std::io::{ErrorKind, Write};
 use std::path::Path;
 
 //Legt die Datei im Zielordner an, join klebt Ordner und Dateinamen zusammen
+// bei zwei Verbindungen mit demselben Dateinamen gewinnt nur eine
 pub fn create_file(target_dir: &Path, file_name: &str) -> Result<File> {
+    if !is_safe_file_name(file_name) {
+        return Err(CoreError::InvalidFileName {
+            name: file_name.to_string(),
+        });
+    }
+
     let path = target_dir.join(file_name);
-    let file = match File::create(&path) {
-        Ok(file) => file,
-        Err(source) => return Err(CoreError::Create { path, source }),
-    };
-    Ok(file)
+
+    // atomares prüfen und anlegen der Datei vom Betriebssystem
+    match OpenOptions::new().write(true).create_new(true).open(&path) {
+        Ok(file) => Ok(file),
+        Err(e) if e.kind() == ErrorKind::AlreadyExists => Err(CoreError::AlreadyExists { path }),
+        Err(source) => Err(CoreError::Create { path, source }),
+    }
 }
 
 //Schreibt einen Block hinten an die Datei
@@ -35,23 +45,12 @@ pub fn verify_manifest(target_dir: &Path, file_name: &str, manifest: &Manifest) 
     Ok(())
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::hashing::hash_file;
-
-    //Datei schreiben, danach passt der richtige Hash und ein falscher nicht
-    #[test]
-    fn written_file_is_verified() {
-        let dir = std::env::temp_dir();
-        let mut file = create_file(&dir, "pigeonrs_test.txt").unwrap();
-        write_block(&mut file, b"hallo").unwrap();
-
-        let manifest = hash_file(&dir.join("pigeonrs_test.txt")).unwrap();
-        assert!(verify_manifest(&dir, "pigeonrs_test.txt", &manifest).is_ok());
-
-        let mut falsch = manifest.clone();
-        falsch.manifest_hash = [0; 32];
-        assert!(verify_manifest(&dir, "pigeonrs_test.txt", &falsch).is_err());
-    }
+/// nur ein normaler dateiname ist erlaubt: keine ordner, kein `..`, nicht leer, max 255 byte.
+/// sonst könnte der sender irgendwo außerhalb vom zielordner was hinschreiben
+pub fn is_safe_file_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= MAX_FILE_NAME_LEN
+        && name != "."
+        && name != ".."
+        && !name.contains(['/', '\\', '\0'])
 }

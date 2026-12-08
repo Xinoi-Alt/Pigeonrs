@@ -10,3 +10,4 @@ pigeonrs-transport = { path = "../transport" }
 pigeonrs-discovery = { path = "../discovery" }
 clap = { version = "4.6.8", features = ["derive"] }
 anyhow.workspace = true
+gethostname = "1.1.0"

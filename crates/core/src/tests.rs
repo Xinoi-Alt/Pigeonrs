@@ -1,5 +1,7 @@
 use super::*;
+use crate::file_writer::{create_file, is_safe_file_name, verify_manifest, write_block};
 use std::io::Cursor;
+use std::path::PathBuf;
 
 fn test_data(len: usize) -> Vec<u8> {
     (0..len).map(|i| (i % 251) as u8).collect()
@@ -14,6 +16,27 @@ impl<R: Read> Read for ShortReader<R> {
         let n = buf.len().min(self.max);
         self.inner.read(&mut buf[..n])
     }
+}
+
+fn temp_dir(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("pigeonrs_test_{name}"));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+#[test]
+fn written_file_is_verified() {
+    let dir = temp_dir("written_file");
+    let mut file = create_file(&dir, "pigeonrs_test.txt").unwrap();
+    write_block(&mut file, b"hallo").unwrap();
+
+    let manifest = hash_file(&dir.join("pigeonrs_test.txt")).unwrap();
+    assert!(verify_manifest(&dir, "pigeonrs_test.txt", &manifest).is_ok());
+
+    let mut falsch = manifest.clone();
+    falsch.manifest_hash = [0; 32];
+    assert!(verify_manifest(&dir, "pigeonrs_test.txt", &falsch).is_err());
 }
 
 fn assert_digest_correct(len: usize, chunk_size: u32) {
@@ -68,4 +91,50 @@ fn fehlende_datei_nennt_den_pfad() {
     let err = hash_file(Path::new("gibt-es-nicht.bin")).unwrap_err();
     assert!(matches!(err, CoreError::Open { .. }));
     assert!(err.to_string().contains("gibt-es-nicht.bin"));
+}
+
+// race condition checken
+#[test]
+fn create_file_refuses_existing_file() {
+    let dir = std::env::temp_dir().join("pigeonrs_test_create_new");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+
+    create_file(&dir, "a.txt").unwrap();
+    assert!(matches!(
+        create_file(&dir, "a.txt"),
+        Err(CoreError::AlreadyExists { .. })
+    ));
+}
+
+#[test]
+fn unsafe_file_names_are_rejected() {
+    assert!(is_safe_file_name("foto.jpg"));
+    assert!(is_safe_file_name("Urlaub 2026 (final).pdf"));
+
+    for name in [
+        "",
+        ".",
+        "..",
+        "../x",
+        "a/b",
+        "a\\b",
+        "x\0y",
+        &"a".repeat(256),
+    ] {
+        assert!(
+            !is_safe_file_name(name),
+            "{name:?} hätte abgelehnt werden müssen"
+        );
+    }
+}
+
+// create_file legt bei unsicheren namen nichts an
+#[test]
+fn create_file_refuses_unsafe_name() {
+    let dir = temp_dir("unsafe_name");
+    assert!(matches!(
+        create_file(&dir, "../x"),
+        Err(CoreError::InvalidFileName { .. })
+    ));
 }
