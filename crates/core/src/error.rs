@@ -1,3 +1,4 @@
+use pigeonrs_protocol::{ErrorCode, ProtocolError};
 use std::{io, path::PathBuf};
 use thiserror::Error;
 
@@ -30,6 +31,9 @@ pub enum CoreError {
         source: io::Error,
     },
 
+    #[error(transparent)]
+    Protocol(#[from] ProtocolError),
+
     #[error("file hash does not match")]
     HashMismatch,
 
@@ -47,6 +51,42 @@ pub enum CoreError {
 
     #[error("invalid file name: {name:?}")]
     InvalidFileName { name: String },
+
+    #[error("invalid bitmap: expected {expected} byte, found {found}")]
+    InvalidBitmap { expected: usize, found: usize },
+
+    #[error("chunk index {index} out of range ({count} chunks)")]
+    ChunkIndexOutOfRange { index: usize, count: usize },
+
+    #[error("unexpected message, expected {expected}")]
+    UnexpectedMessage { expected: &'static str },
+
+    #[error("offer too large: {len} byte")]
+    OfferTooLarge { len: usize },
+}
+
+impl CoreError {
+    /// Welchen `ErrorCode` schickt man der Gegenseite, wenn dieser Fehler durch
+    /// eine ungültige Nachricht von ihr entstanden ist?
+    pub fn error_code(&self) -> ErrorCode {
+        match self {
+            CoreError::FileTooLarge { .. } | CoreError::OfferTooLarge { .. } => ErrorCode::TooLarge,
+            CoreError::HashMismatch => ErrorCode::HashMismatch,
+            CoreError::InvalidChunkSize(_)
+            | CoreError::ChunkCountMissmatch { .. }
+            | CoreError::ManifestHashMissmatch
+            | CoreError::InvalidFileName { .. }
+            | CoreError::InvalidBitmap { .. }
+            | CoreError::ChunkIndexOutOfRange { .. }
+            | CoreError::UnexpectedMessage { .. } => ErrorCode::InvalidMessage,
+            CoreError::Open { .. }
+            | CoreError::Read(_)
+            | CoreError::Create { .. }
+            | CoreError::Write { .. }
+            | CoreError::AlreadyExists { .. }
+            | CoreError::Protocol(_) => ErrorCode::Internal,
+        }
+    }
 }
 
 pub type Result<T> = std::result::Result<T, CoreError>;

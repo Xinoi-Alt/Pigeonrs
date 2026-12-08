@@ -120,6 +120,7 @@ fn unsafe_file_names_are_rejected() {
         "a/b",
         "a\\b",
         "x\0y",
+        "x\ny",
         &"a".repeat(256),
     ] {
         assert!(
