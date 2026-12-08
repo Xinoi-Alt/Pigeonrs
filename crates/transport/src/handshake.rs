@@ -2,7 +2,7 @@ use std::io::{Read, Write};
 
 use pigeonrs_protocol::{ErrorCode, Message, PROTOCOL_VERSION};
 
-use crate::{Result, TransportError, read_message, write_message};
+use crate::{Result, TransportError, read_message, send_error, write_message};
 
 ///Hello aus sicht des senders -> schickt zuerst das eigene hello und wartet dann
 /// auf das Hello des Empfängers. gibt gerätenamen der gegenseite zurück
@@ -58,11 +58,6 @@ fn receive_hello(stream: &mut (impl Read + Write)) -> Result<String> {
             Err(TransportError::UnexpectedMessage)
         }
     }
-}
-
-///schickt error nachricht. selbst wenn es nicht klappt die verbindung ist sowieso kaputt, fehler wird an aufrufer zurückgegeben
-fn send_error(stream: &mut impl Write, code: ErrorCode, message: String) {
-    let _ = write_message(stream, &Message::Error { code, message });
 }
 
 #[cfg(test)]
