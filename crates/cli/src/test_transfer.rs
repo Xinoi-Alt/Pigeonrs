@@ -1,5 +1,8 @@
 use crate::subcommands::receive::receive_file;
 use crate::subcommands::send::send_file;
+use pigeonrs_core::hashing::{compute_manifest_hash, hash_chunk};
+use pigeonrs_protocol::{CHUNK_SIZE, ErrorCode, Message};
+use pigeonrs_transport::{hello_as_sender, read_message, write_message};
 use std::fs;
 use std::net::SocketAddr;
 use std::net::{TcpListener, TcpStream};
@@ -8,10 +11,6 @@ use std::sync::mpsc;
 use std::thread;
 use std::thread::JoinHandle;
 use std::time::Duration;
-
-use pigeonrs_core::hashing::hash_chunk;
-use pigeonrs_protocol::{CHUNK_SIZE, ErrorCode, Message};
-use pigeonrs_transport::{hello_as_sender, read_message, write_message};
 
 const TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -130,7 +129,7 @@ fn broken_chunk_leaves_no_file_behind() {
         file_size: 7,
         chunk_size: CHUNK_SIZE,
         chunk_hashes: vec![hash_chunk(b"richtig")],
-        manifest_hash: [0; 32],
+        manifest_hash: compute_manifest_hash(&[hash_chunk(b"richtig")]),
     };
     write_message(&mut stream, &offer).unwrap();
     assert!(matches!(

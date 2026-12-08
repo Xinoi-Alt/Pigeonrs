@@ -1,6 +1,5 @@
 use super::*;
-use crate::file_writer::{create_file, is_safe_file_name, verify_file, write_block};
-use crate::hashing::{compute_manifest_hash, hash_chunk};
+use crate::file_writer::{create_file, is_safe_file_name, verify_manifest, write_block};
 use std::io::Cursor;
 use std::path::PathBuf;
 
@@ -32,9 +31,12 @@ fn written_file_is_verified() {
     let mut file = create_file(&dir, "pigeonrs_test.txt").unwrap();
     write_block(&mut file, b"hallo").unwrap();
 
-    let hash = compute_manifest_hash(&[hash_chunk(b"hallo")]);
-    assert!(verify_file(&dir, "pigeonrs_test.txt", hash).is_ok());
-    assert!(verify_file(&dir, "pigeonrs_test.txt", [0u8; 32]).is_err());
+    let manifest = hash_file(&dir.join("pigeonrs_test.txt")).unwrap();
+    assert!(verify_manifest(&dir, "pigeonrs_test.txt", &manifest).is_ok());
+
+    let mut falsch = manifest.clone();
+    falsch.manifest_hash = [0; 32];
+    assert!(verify_manifest(&dir, "pigeonrs_test.txt", &falsch).is_err());
 }
 
 fn assert_digest_correct(len: usize, chunk_size: u32) {

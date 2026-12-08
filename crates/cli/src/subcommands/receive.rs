@@ -9,12 +9,10 @@ use std::sync::mpsc::Sender;
 use std::thread;
 
 use anyhow::bail;
-use pigeonrs_core::CoreError;
-use pigeonrs_core::file_writer::{create_file, is_safe_file_name, verify_file, write_block};
+use pigeonrs_core::file_writer::{create_file, is_safe_file_name, verify_manifest, write_block};
 use pigeonrs_core::hashing::hash_chunk;
-use pigeonrs_protocol::{
-    ErrorCode, MAX_CHUNK_SIZE, MAX_FILE_SIZE, MIN_CHUNK_SIZE, Message, RejectReason,
-};
+use pigeonrs_core::{CoreError, Manifest};
+use pigeonrs_protocol::{ErrorCode, Message, RejectReason};
 use pigeonrs_transport::{
     Event, hello_as_receiver, read_message, send_error, serve, write_message,
 };
@@ -123,16 +121,19 @@ pub fn receive_file(
         send_error(stream, ErrorCode::InvalidMessage, "invalid file name");
         bail!("ungültiger Dateiname im Offer: {file_name:?}");
     }
-    if file_size > MAX_FILE_SIZE {
-        send_error(stream, ErrorCode::TooLarge, "file too large");
-        bail!("Datei zu groß: {file_size} Byte");
-    }
-    if !(MIN_CHUNK_SIZE..=MAX_CHUNK_SIZE).contains(&chunk_size)
-        || chunk_hashes.len() as u64 != file_size.div_ceil(chunk_size as u64)
-    {
-        send_error(stream, ErrorCode::InvalidMessage, "invalid chunk layout");
-        bail!("Chunk-Größe oder Anzahl der Chunk-Hashes passt nicht");
-    }
+
+    // Dateigröße, Chunk-Größe, Anzahl der Hashes und Manifest-Hash prüft das Manifest selbst
+    let manifest = match Manifest::from_parts(file_size, chunk_size, chunk_hashes, manifest_hash) {
+        Ok(manifest) => manifest,
+        Err(e) => {
+            let code = match e {
+                CoreError::FileTooLarge { .. } => ErrorCode::TooLarge,
+                _ => ErrorCode::InvalidMessage,
+            };
+            send_error(stream, code, e.to_string());
+            bail!("ungültiges Manifest im Offer: {e}");
+        }
+    };
 
     // Datei wird vor dem Accept angelegt und nicht erst beim ersten chunk
     // Bei Datei mit gleichem Namen -> direkt ein Reject
@@ -152,30 +153,25 @@ pub fn receive_file(
     };
 
     // resume gibt's noch nicht, also bitmap komplett 0 = wir wollen alle chunks
-    let have = vec![0u8; chunk_hashes.len().div_ceil(8)];
+    let have = vec![0u8; manifest.chunk_count().div_ceil(8)];
 
     // ab hier gehört file diesen thread: bei Fehler löschen
     // store result from Thread
     let result = write_message(stream, &Message::Accept { have })
         .map_err(anyhow::Error::from)
-        .and_then(|()| {
-            receive_chunks(
-                stream,
-                file,
-                target_dir,
-                &file_name,
-                &chunk_hashes,
-                manifest_hash,
-                events,
-            )
-        });
+        .and_then(|()| receive_chunks(stream, file, target_dir, &file_name, &manifest, events));
     // check if Thread terminated with error
     if let Err(e) = result {
         let _ = fs::remove_file(&path);
         return Err(e);
     }
 
-    write_message(stream, &Message::Done { manifest_hash })?;
+    write_message(
+        stream,
+        &Message::Done {
+            manifest_hash: manifest.manifest_hash,
+        },
+    )?;
     let _ = events.send(TransferEvent::Finished);
 
     Ok(path)
@@ -187,11 +183,10 @@ fn receive_chunks(
     mut file: File,
     target_dir: &Path,
     file_name: &str,
-    chunk_hashes: &[[u8; 32]],
-    manifest_hash: [u8; 32],
+    manifest: &Manifest,
     events: &Sender<TransferEvent>,
 ) -> anyhow::Result<()> {
-    for (expected, chunk_hash) in chunk_hashes.iter().enumerate() {
+    for (expected, chunk_hash) in manifest.chunk_hashes.iter().enumerate() {
         let (index, data) = match read_message(stream)? {
             Message::Chunk { index, data } => (index, data),
             other => {
@@ -207,12 +202,12 @@ fn receive_chunks(
         write_block(&mut file, &data)?;
         let _ = events.send(TransferEvent::Progress {
             done_chunks: expected + 1,
-            total_chunks: chunk_hashes.len(),
+            total_chunks: manifest.chunk_count(),
         });
     }
     drop(file);
 
-    if verify_file(target_dir, file_name, manifest_hash).is_err() {
+    if verify_manifest(target_dir, file_name, manifest).is_err() {
         send_error(stream, ErrorCode::HashMismatch, "file hash does not match");
         bail!("Datei-Hash stimmt nicht");
     }

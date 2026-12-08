@@ -1,4 +1,5 @@
 use crate::error::{CoreError, Result};
+use crate::manifest::Manifest;
 use pigeonrs_protocol::{CHUNK_SIZE, MAX_CHUNK_SIZE, MIN_CHUNK_SIZE};
 use std::{
     fs::File,
@@ -6,28 +7,25 @@ use std::{
     path::Path,
 };
 
-/// File Digest speichert Infos über Datei und die Chunk-Hashes
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct FileDigest {
-    pub file_size: u64,
-    pub chunk_size: u32,
-    pub chunk_hashes: Vec<[u8; 32]>,
-    pub manifest_hash: [u8; 32],
+/// File-Path öffnen und Hashing anstoßen -> sollte von Sender ausgeführt werden
+pub fn hash_file(path: &Path) -> Result<Manifest> {
+    hash_file_with_chunk_size(path, CHUNK_SIZE)
 }
 
-/// File-Path öffnen und Hashing anstoßen -> sollte von Sender ausgeführt werden
-pub fn hash_file(path: &Path) -> Result<FileDigest> {
+/// Wie hash_file aber mit bestimmter Chunk-Größe
+///Empfänge braucht das um Offer zu prüfen
+pub fn hash_file_with_chunk_size(path: &Path, chunk_size: u32) -> Result<Manifest> {
     let file = File::open(path).map_err(|source| CoreError::Open {
         path: path.to_path_buf(),
         source,
     })?;
 
-    hash_reader(file, CHUNK_SIZE)
+    hash_reader(file, chunk_size)
 }
 
 /// Liest eine Datei chunkweise und liefert am Ende FileDigest
 //R: Read bedeuted alles was den Trait Read implementiert
-pub fn hash_reader<R: Read>(mut r: R, chunk_size: u32) -> Result<FileDigest> {
+pub fn hash_reader<R: Read>(mut r: R, chunk_size: u32) -> Result<Manifest> {
     //check ob chunk_size zwischen MIN_CHUNK_SIZE und MAX_CHUNK_SIZE liegt (..= -> von bis einschließlich), wenn nicht dann Err
     if !(MIN_CHUNK_SIZE..=MAX_CHUNK_SIZE).contains(&chunk_size) {
         return Err(CoreError::InvalidChunkSize(chunk_size));
@@ -49,14 +47,7 @@ pub fn hash_reader<R: Read>(mut r: R, chunk_size: u32) -> Result<FileDigest> {
         }
     }
 
-    let manifest_hash = compute_manifest_hash(&chunk_hashes);
-
-    Ok(FileDigest {
-        file_size,
-        chunk_size,
-        chunk_hashes,
-        manifest_hash,
-    })
+    Manifest::from_chunk_hashes(file_size, chunk_size, chunk_hashes)
 }
 
 /// liest die Datei liefert einen Chunk davon

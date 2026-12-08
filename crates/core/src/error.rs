@@ -33,6 +33,15 @@ pub enum CoreError {
     #[error("file hash does not match")]
     HashMismatch,
 
+    #[error("file too large: {size} byte")]
+    FileTooLarge { size: u64 },
+
+    #[error("wrong number of chunk hashes: expected {expected}, found {found}")]
+    ChunkCountMissmatch { expected: u64, found: usize },
+
+    #[error("manifest hash does not match the chunk hashes")]
+    ManifestHashMissmatch,
+
     #[error("file already exists: {path}")]
     AlreadyExists { path: PathBuf },
 

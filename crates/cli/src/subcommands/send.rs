@@ -59,7 +59,7 @@ pub fn send_file(
     events: &Sender<TransferEvent>,
 ) -> anyhow::Result<()> {
     // erstmal alle hashes ausrechnen, dafür wird die datei einmal komplett gelesen
-    let digest = hash_file(path)?;
+    let manifest = hash_file(path)?;
     let file_name = path
         .file_name()
         .and_then(|name| name.to_str())
@@ -69,16 +69,7 @@ pub fn send_file(
     let peer = hello_as_sender(stream, device_name)?;
     let _ = events.send(TransferEvent::Connected { peer: peer.clone() });
 
-    write_message(
-        stream,
-        &Message::Offer {
-            file_name,
-            file_size: digest.file_size,
-            chunk_size: digest.chunk_size,
-            chunk_hashes: digest.chunk_hashes.clone(),
-            manifest_hash: digest.manifest_hash,
-        },
-    )?;
+    write_message(stream, &manifest.to_offer(&file_name))?;
 
     let have = match read_message(stream)? {
         Message::Accept { have } => have,
@@ -89,10 +80,10 @@ pub fn send_file(
 
     // alle chunks der reihe nach schicken, die der empfänger noch nicht hat
     let mut file = File::open(path)?;
-    let chunk_size = digest.chunk_size as u64;
-    for index in 0..digest.chunk_hashes.len() {
-        let offset = index as u64 * chunk_size;
-        let len = chunk_size.min(digest.file_size - offset) as usize;
+    for index in 0..manifest.chunk_count() {
+        let len = manifest
+            .chunk_len(index)
+            .context("Länge des Chunks nicht bekannt")?;
         let mut data = vec![0u8; len];
         file.read_exact(&mut data)?;
 
@@ -108,12 +99,12 @@ pub fn send_file(
         // fortschritt melden, auch für schon vorhandene Chunks
         let _ = events.send(TransferEvent::Progress {
             done_chunks: index + 1,
-            total_chunks: digest.chunk_hashes.len(),
+            total_chunks: manifest.chunk_count(),
         });
     }
 
     match read_message(stream)? {
-        Message::Done { manifest_hash } if manifest_hash == digest.manifest_hash => {
+        Message::Done { manifest_hash } if manifest_hash == manifest.manifest_hash => {
             let _ = events.send(TransferEvent::Finished);
             Ok(())
         }

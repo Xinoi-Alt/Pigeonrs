@@ -1,5 +1,6 @@
 use crate::error::{CoreError, Result};
-use crate::hashing::hash_file;
+use crate::hashing::hash_file_with_chunk_size;
+use crate::manifest::Manifest;
 use pigeonrs_protocol::MAX_FILE_NAME_LEN;
 use std::fs::{File, OpenOptions};
 use std::io::{ErrorKind, Write};
@@ -32,12 +33,12 @@ pub fn write_block(file: &mut File, block: &[u8]) -> Result<()> {
     }
 }
 
-//Vergleicht den Hash der Datei mit dem vom Sender, hash_file rechnet manifest_hash aus
-pub fn verify_file(target_dir: &Path, file_name: &str, expected_hash: [u8; 32]) -> Result<()> {
+///Prüft die fertige Datei gegen das Manifest aus dem Offer
+pub fn verify_manifest(target_dir: &Path, file_name: &str, manifest: &Manifest) -> Result<()> {
     let path = target_dir.join(file_name);
-    let digest = hash_file(&path)?;
+    let actual = hash_file_with_chunk_size(&path, manifest.chunk_size)?;
 
-    if digest.manifest_hash != expected_hash {
+    if &actual != manifest {
         return Err(CoreError::HashMismatch);
     }
 
