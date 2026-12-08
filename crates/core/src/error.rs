@@ -47,6 +47,12 @@ pub enum CoreError {
 
     #[error("invalid file name: {name:?}")]
     InvalidFileName { name: String },
+
+    #[error("invalid bitmap: expected {expected} byte, found {found}")]
+    InvalidBitmap { expected: usize, found: usize },
+
+    #[error("chunk index {index} out of range ({count} chunks)")]
+    ChunkIndexOutOfRange { index: usize, count: usize },
 }
 
 pub type Result<T> = std::result::Result<T, CoreError>;
