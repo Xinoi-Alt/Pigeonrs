@@ -6,3 +6,6 @@ edition.workspace = true
 [dependencies]
 pigeonrs-protocol = { path = "../protocol" }
 thiserror.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
