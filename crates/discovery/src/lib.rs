@@ -10,7 +10,7 @@ mod message;
 mod peers;
 pub use error::{DiscoveryError, Result};
 pub use message::{Announce, MAGIC, MAX_NAME_LEN, MAX_PACKET_LEN, VERSION};
-pub use peers::{PEER_TIMEOUT, Peer, PeerList};
+pub use peers::{PEER_TIMEOUT, Peer, PeerList, collect_peers};
 
 /// UDP-Port, auf dem alle Geräte Discovery-Pakete senden und empfangen (aus protocol)
 pub const DISCOVERY_PORT: u16 = pigeonrs_protocol::UDP_PORT;
