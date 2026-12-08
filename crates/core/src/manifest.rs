@@ -1,6 +1,6 @@
 use crate::error::{CoreError, Result};
 use crate::hashing::compute_manifest_hash;
-use pigeonrs_protocol::{MAX_CHUNK_SIZE, MAX_FILE_SIZE, MIN_CHUNK_SIZE, Message};
+use pigeonrs_protocol::{MAX_CHUNK_SIZE, MAX_FILE_SIZE, MIN_CHUNK_SIZE};
 
 /// Manifest einer Datei
 /// Felder zum Lesen frei, gebaut mit Manifest::from_chunk_hashes
@@ -68,17 +68,6 @@ impl Manifest {
             return None;
         }
         Some((self.file_size - start).min(u64::from(self.chunk_size)) as usize)
-    }
-
-    /// erstelt Offer Nachricht für Empfänger aus Manifest
-    pub fn to_offer(&self, file_name: &str) -> Message {
-        Message::Offer {
-            file_name: file_name.to_string(),
-            file_size: self.file_size,
-            chunk_size: self.chunk_size,
-            chunk_hashes: self.chunk_hashes.clone(),
-            manifest_hash: self.manifest_hash,
-        }
     }
 }
 

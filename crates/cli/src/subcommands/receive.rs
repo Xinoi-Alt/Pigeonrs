@@ -9,9 +9,9 @@ use std::sync::mpsc::Sender;
 use std::thread;
 
 use anyhow::bail;
-use pigeonrs_core::file_writer::{create_file, is_safe_file_name, verify_manifest, write_block};
+use pigeonrs_core::file_writer::{create_file, verify_manifest, write_block};
 use pigeonrs_core::hashing::hash_chunk;
-use pigeonrs_core::{CoreError, Manifest};
+use pigeonrs_core::{Bitmap, CoreError, Manifest, Offer};
 use pigeonrs_protocol::{ErrorCode, Message, RejectReason};
 use pigeonrs_transport::{
     Event, hello_as_receiver, read_message, send_error, serve, write_message,
@@ -95,45 +95,25 @@ pub fn receive_file(
     let peer = hello_as_receiver(stream, device_name)?;
     let _ = events.send(TransferEvent::Connected { peer });
 
-    let (file_name, file_size, chunk_size, chunk_hashes, manifest_hash) =
-        match read_message(stream)? {
-            Message::Offer {
-                file_name,
-                file_size,
-                chunk_size,
-                chunk_hashes,
-                manifest_hash,
-            } => (
-                file_name,
-                file_size,
-                chunk_size,
-                chunk_hashes,
-                manifest_hash,
-            ),
-            other => {
-                send_error(stream, ErrorCode::InvalidMessage, "expected Offer");
-                bail!("unerwartete Nachricht statt Offer: {other:?}");
+    // Offer komplett prüfen, bevor irgendwas auf die platte geschrieben wird:
+    // Dateiname, Dateigröße, Chunk-Größe, Anzahl der Hashes und Manifest-Hash
+    let offer = match read_message(stream)? {
+        message @ Message::Offer { .. } => match Offer::from_message(message) {
+            Ok(offer) => offer,
+            Err(e) => {
+                send_error(stream, e.error_code(), e.to_string());
+                bail!("ungültiges Offer: {e}");
             }
-        };
-
-    // offer erst checken, bevor irgendwas auf die platte geschrieben wird
-    if !is_safe_file_name(&file_name) {
-        send_error(stream, ErrorCode::InvalidMessage, "invalid file name");
-        bail!("ungültiger Dateiname im Offer: {file_name:?}");
-    }
-
-    // Dateigröße, Chunk-Größe, Anzahl der Hashes und Manifest-Hash prüft das Manifest selbst
-    let manifest = match Manifest::from_parts(file_size, chunk_size, chunk_hashes, manifest_hash) {
-        Ok(manifest) => manifest,
-        Err(e) => {
-            let code = match e {
-                CoreError::FileTooLarge { .. } => ErrorCode::TooLarge,
-                _ => ErrorCode::InvalidMessage,
-            };
-            send_error(stream, code, e.to_string());
-            bail!("ungültiges Manifest im Offer: {e}");
+        },
+        other => {
+            send_error(stream, ErrorCode::InvalidMessage, "expected Offer");
+            bail!("unerwartete Nachricht statt Offer: {other:?}");
         }
     };
+    let Offer {
+        file_name,
+        manifest,
+    } = offer;
 
     // Datei wird vor dem Accept angelegt und nicht erst beim ersten chunk
     // Bei Datei mit gleichem Namen -> direkt ein Reject
@@ -153,11 +133,11 @@ pub fn receive_file(
     };
 
     // resume gibt's noch nicht, also bitmap komplett 0 = wir wollen alle chunks
-    let have = vec![0u8; manifest.chunk_count().div_ceil(8)];
+    let have = Bitmap::new(manifest.chunk_count());
 
     // ab hier gehört file diesen thread: bei Fehler löschen
     // store result from Thread
-    let result = write_message(stream, &Message::Accept { have })
+    let result = write_message(stream, &have.to_accept())
         .map_err(anyhow::Error::from)
         .and_then(|()| receive_chunks(stream, file, target_dir, &file_name, &manifest, events));
     // check if Thread terminated with error

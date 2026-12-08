@@ -52,5 +52,6 @@ pub fn is_safe_file_name(name: &str) -> bool {
         && name.len() <= MAX_FILE_NAME_LEN
         && name != "."
         && name != ".."
-        && !name.contains(['/', '\\', '\0'])
+        && !name.contains(['/', '\\'])
+        && !name.chars().any(char::is_control)
 }
