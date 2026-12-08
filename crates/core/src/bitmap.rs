@@ -93,3 +93,57 @@ impl Bitmap {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn beispiel_aus_der_spezifikation() {
+        // 10 Chunks, Chunks 0, 1 und 9 vorhanden → [0b0000_0011, 0b0000_0010]
+        let mut bitmap = Bitmap::new(10);
+        for index in [0, 1, 9] {
+            bitmap.set(index).unwrap();
+        }
+        assert_eq!(bitmap.as_bytes(), &[0b0000_0011, 0b0000_0010]);
+        assert_eq!(bitmap.count_have(), 3);
+        assert_eq!(bitmap.missing().collect::<Vec<_>>(), [2, 3, 4, 5, 6, 7, 8]);
+    }
+
+    #[test]
+    fn falsche_laenge_wird_abgelehnt() {
+        // 10 Chunks brauchen genau 2 Byte
+        for len in [0, 1, 3] {
+            let err = Bitmap::from_bytes(vec![0; len], 10).unwrap_err();
+            assert!(
+                matches!(err, CoreError::InvalidBitmap { expected: 2, found } if found == len),
+                "len={len}: {err:?}"
+            );
+        }
+        // leere Datei: genau 0 Byte
+        assert!(Bitmap::from_bytes(vec![], 0).is_ok());
+        assert!(Bitmap::from_bytes(vec![0], 0).is_err());
+    }
+
+    #[test]
+    fn ungenutzte_bits_werden_geloescht() {
+        // 10 Chunks: Bits 2..=7 im 2. Byte gehören zu keinem Chunk
+        let bitmap = Bitmap::from_bytes(vec![0xFF, 0xFF], 10).unwrap();
+        assert_eq!(bitmap.as_bytes(), &[0xFF, 0b0000_0011]);
+        assert_eq!(bitmap.count_have(), 10);
+        assert!(bitmap.is_complete());
+    }
+
+    #[test]
+    fn accept_nachricht_roundtrip() {
+        let mut bitmap = Bitmap::new(10);
+        bitmap.set(3).unwrap();
+        bitmap.set(8).unwrap();
+
+        let bytes = bitmap.to_accept().to_bytes().unwrap();
+        let Message::Accept { have } = Message::from_bytes(&bytes).unwrap() else {
+            panic!("kein Accept");
+        };
+        assert_eq!(Bitmap::from_bytes(have, 10).unwrap(), bitmap);
+    }
+}
