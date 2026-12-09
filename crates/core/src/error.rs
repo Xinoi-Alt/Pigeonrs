@@ -1,4 +1,5 @@
-use pigeonrs_protocol::{ErrorCode, ProtocolError};
+use core::error;
+use pigeonrs_protocol::{ErrorCode, ProtocolError, RejectReason};
 use std::{io, path::PathBuf};
 use thiserror::Error;
 
@@ -63,6 +64,15 @@ pub enum CoreError {
 
     #[error("offer too large: {len} byte")]
     OfferTooLarge { len: usize },
+
+    #[error("chunk {index} failed too many times")]
+    TooManyRetries { index: usize },
+
+    #[error("receiver rejected the offer: {0:?}")]
+    Rejected(RejectReason),
+
+    #[error("error from receiver: {code:?} {message}")]
+    RemoteError { code: ErrorCode, message: String },
 }
 
 impl CoreError {
@@ -84,7 +94,10 @@ impl CoreError {
             | CoreError::Create { .. }
             | CoreError::Write { .. }
             | CoreError::AlreadyExists { .. }
-            | CoreError::Protocol(_) => ErrorCode::Internal,
+            | CoreError::Protocol(_)
+            | CoreError::TooManyRetries { .. }
+            | CoreError::Rejected(_)
+            | CoreError::RemoteError { .. } => ErrorCode::Internal,
         }
     }
 }
