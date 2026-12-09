@@ -1,4 +1,3 @@
-use core::error;
 use pigeonrs_protocol::{ErrorCode, ProtocolError, RejectReason};
 use std::{io, path::PathBuf};
 use thiserror::Error;

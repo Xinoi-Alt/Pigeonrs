@@ -1,8 +1,7 @@
-use crate::SenderState::Sending;
 use crate::error::{CoreError, Result};
-use crate::{Bitmap, offer::Offer, sender::SenderState::WaitingForAccept};
+use crate::{Bitmap, offer::Offer};
 use pigeonrs_protocol::MAX_CHUNK_RETRIES;
-use pigeonrs_protocol::Message::{self, Accept};
+use pigeonrs_protocol::Message::{self};
 use std::collections::VecDeque;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -89,7 +88,7 @@ impl SenderMachine {
 
             (_, Message::Reject { reason }) => {
                 self.state = SenderState::Failed;
-                return Err(CoreError::Rejected((reason)));
+                return Err(CoreError::Rejected(reason));
             }
 
             (_, Message::Error { code, message }) => {
@@ -128,5 +127,66 @@ impl SenderMachine {
     /// getter: erfolgreich?
     pub fn is_finished(&self) -> bool {
         self.state == SenderState::Finished
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Manifest;
+    use pigeonrs_protocol::{CHUNK_SIZE, MAX_CHUNK_RETRIES};
+
+    const MIB: u64 = 1024 * 1024;
+
+    /// Maschine für eine 2,5-MiB-Datei -> 3 Chunks
+    fn machine() -> SenderMachine {
+        let manifest =
+            Manifest::from_chunk_hashes(2 * MIB + MIB / 2, CHUNK_SIZE, vec![[7; 32]; 3]).unwrap();
+        SenderMachine::new(Offer::new("urlaub.jpg", manifest).unwrap())
+    }
+
+    #[test]
+    fn ablauf_mit_resume_und_nack() {
+        let mut machine = machine();
+
+        let offer = machine.start();
+        assert!(matches!(offer, Message::Offer { .. }));
+        assert_eq!(machine.state(), SenderState::WaitingForAccept);
+
+        // Empfänger hat Chunk 0 und 2 schon -> nur Chunk 1 fehlt
+        machine
+            .handle(Message::Accept {
+                have: vec![0b0000_0101],
+            })
+            .unwrap();
+        assert_eq!(machine.next_chunk(), Some(1));
+        assert_eq!(machine.next_chunk(), None);
+        assert_eq!(machine.state(), SenderState::WaitingForDone);
+
+        // Chunk 1 kam kaputt an -> wird nochmal gesendet
+        machine.handle(Message::Nack { index: 1 }).unwrap();
+        assert_eq!(machine.next_chunk(), Some(1));
+
+        // Empfänger meldet den richtigen Manifest-Hash
+        let manifest_hash = machine.offer.manifest.manifest_hash;
+        machine.handle(Message::Done { manifest_hash }).unwrap();
+        assert!(machine.is_finished());
+    }
+
+    #[test]
+    fn zu_viele_nacks_brechen_ab() {
+        let mut machine = machine();
+        machine.start();
+        machine.handle(Message::Accept { have: vec![0] }).unwrap();
+
+        // die erlaubten Wiederholungen gehen durch
+        for _ in 0..MAX_CHUNK_RETRIES {
+            machine.handle(Message::Nack { index: 0 }).unwrap();
+        }
+
+        // eine mehr -> Abbruch
+        let err = machine.handle(Message::Nack { index: 0 }).unwrap_err();
+        assert!(matches!(err, CoreError::TooManyRetries { index: 0 }));
+        assert_eq!(machine.state(), SenderState::Failed);
     }
 }
