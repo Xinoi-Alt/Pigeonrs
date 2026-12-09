@@ -53,6 +53,7 @@ impl SenderMachine {
                 };
             }
 
+
             (SenderState::Sending | SenderState::WaitingForDone, Message::Nack { index }) => {
                 let index = index as usize;
                 let count = match self.retries.get_mut(index) {
@@ -77,6 +78,24 @@ impl SenderMachine {
                 self.state = SenderState::Sending;
             }
 
+            (SenderState::WaitingForDone, Message::Done { manifest_hash }) => {
+                let hash = self.offer.manifest.manifest_hash;
+                if hash != manifest_hash {
+                    self.state = SenderState::Failed;
+                    return Err(CoreError::ManifestHashMissmatch)
+                }
+                self.state = SenderState::Finished;
+            }
+
+            (_, Message::Reject { reason }) => {
+                self.state = SenderState::Failed;
+                return Err(CoreError::Rejected((reason)))
+            }
+
+            (_, Message::Error { code, message }) => {
+                self.state = SenderState::Failed;
+                return Err(CoreError::RemoteError { code, message });
+            }
             _ => {
                 self.state = SenderState::Failed;
                 return Err(CoreError::UnexpectedMessage {
