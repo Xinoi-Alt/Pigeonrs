@@ -40,6 +40,8 @@ impl SenderMachine {
         self.offer.to_message()
     }
 
+    /// Verarbeitet eine Nachricht von Empfänger und prüft ob sie passend zu aktuellem Zustand ist
+    /// bei Fehler wechselt der Zustand zu Failed und bleibt da
     pub fn handle(&mut self, msg: Message) -> Result<()> {
         match (self.state, msg) {
             // holt fehlende chunks aus der bitmap in die queue
@@ -53,7 +55,6 @@ impl SenderMachine {
                 };
             }
 
-
             (SenderState::Sending | SenderState::WaitingForDone, Message::Nack { index }) => {
                 let index = index as usize;
                 let count = match self.retries.get_mut(index) {
@@ -65,10 +66,9 @@ impl SenderMachine {
                             count: self.retries.len(),
                         });
                     }
-                    
                 };
 
-                *count +=1;
+                *count += 1;
                 if *count > MAX_CHUNK_RETRIES {
                     self.state = SenderState::Failed;
                     return Err(CoreError::TooManyRetries { index });
@@ -82,14 +82,14 @@ impl SenderMachine {
                 let hash = self.offer.manifest.manifest_hash;
                 if hash != manifest_hash {
                     self.state = SenderState::Failed;
-                    return Err(CoreError::ManifestHashMissmatch)
+                    return Err(CoreError::ManifestHashMissmatch);
                 }
                 self.state = SenderState::Finished;
             }
 
             (_, Message::Reject { reason }) => {
                 self.state = SenderState::Failed;
-                return Err(CoreError::Rejected((reason)))
+                return Err(CoreError::Rejected((reason)));
             }
 
             (_, Message::Error { code, message }) => {
@@ -104,5 +104,29 @@ impl SenderMachine {
             }
         }
         Ok(())
+    }
+
+    /// Nächster Chunk den der Aufrufer aus der Datei lesen und senden soll
+    /// wechselt zu WaitingForDone wenn fertig
+    pub fn next_chunk(&mut self) -> Option<usize> {
+        match self.state {
+            SenderState::Sending => {
+                let chunk = self.queue.pop_front();
+                if self.queue.is_empty() {
+                    self.state = SenderState::WaitingForDone;
+                }
+
+                chunk
+            }
+            _ => None,
+        }
+    }
+    /// getter: aktueller Zustand
+    pub fn state(&self) -> SenderState {
+        self.state
+    }
+    /// getter: erfolgreich?
+    pub fn is_finished(&self) -> bool {
+        self.state == SenderState::Finished
     }
 }
