@@ -87,3 +87,6 @@ fn spawn_worker<F: Handler>(id: u64, stream: TcpStream, handler: Arc<F>, channel
 
 #[cfg(test)]
 mod test;
+
+#[cfg(test)]
+mod framing_props;
