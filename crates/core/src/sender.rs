@@ -36,25 +36,28 @@ impl SenderMachine {
     }
 
     /// liefert offer-nachricht und wartet dann auf accept
-    pub fn start(&mut self) -> Message {
+    pub fn start(&mut self) -> Result<Message> {
+        if self.state != SenderState::Start {
+            return Err(CoreError::AlreadyStarted);
+        }
         self.state = SenderState::WaitingForAccept;
-        self.offer.to_message()
+        Ok(self.offer.to_message())
     }
 
     /// Verarbeitet eine Nachricht von Empfänger und prüft ob sie passend zu aktuellem Zustand ist
     /// bei Fehler wechselt der Zustand zu Failed und bleibt da
     pub fn handle(&mut self, msg: Message) -> Result<()> {
         if self.state == SenderState::Finished || self.state == SenderState::Failed {
-            return Err(CoreError::TransferEnded)
+            return Err(CoreError::TransferEnded);
         }
         match (self.state, msg) {
             // holt fehlende chunks aus der bitmap in die queue
             (SenderState::WaitingForAccept, Message::Accept { have }) => {
-                let bitmap =  match Bitmap::from_bytes(have, self.offer.manifest.chunk_count()) {
-                    Ok(bitmap) => bitmap, 
+                let bitmap = match Bitmap::from_bytes(have, self.offer.manifest.chunk_count()) {
+                    Ok(bitmap) => bitmap,
                     Err(e) => {
                         self.state = SenderState::Failed;
-                        return Err(e)
+                        return Err(e);
                     }
                 };
                 self.queue = bitmap.missing().collect();
@@ -160,7 +163,7 @@ mod tests {
     fn ablauf_mit_resume_und_nack() {
         let mut machine = machine();
 
-        let offer = machine.start();
+        let offer = machine.start().unwrap();
         assert!(matches!(offer, Message::Offer { .. }));
         assert_eq!(machine.state(), SenderState::WaitingForAccept);
 
@@ -187,7 +190,7 @@ mod tests {
     #[test]
     fn zu_viele_nacks_brechen_ab() {
         let mut machine = machine();
-        machine.start();
+        machine.start().unwrap();
         machine.handle(Message::Accept { have: vec![0] }).unwrap();
 
         // die erlaubten Wiederholungen gehen durch

@@ -75,6 +75,9 @@ pub enum CoreError {
 
     #[error("transfer has already ended")]
     TransferEnded,
+
+    #[error("sender was already started")]
+    AlreadyStarted,
 }
 
 impl CoreError {
@@ -90,7 +93,7 @@ impl CoreError {
             | CoreError::InvalidFileName { .. }
             | CoreError::InvalidBitmap { .. }
             | CoreError::ChunkIndexOutOfRange { .. }
-            | CoreError::UnexpectedMessage { .. } 
+            | CoreError::UnexpectedMessage { .. }
             | CoreError::TransferEnded => ErrorCode::InvalidMessage,
             CoreError::Open { .. }
             | CoreError::Read(_)
@@ -100,7 +103,8 @@ impl CoreError {
             | CoreError::Protocol(_)
             | CoreError::TooManyRetries { .. }
             | CoreError::Rejected(_)
-            | CoreError::RemoteError { .. } => ErrorCode::Internal,
+            | CoreError::RemoteError { .. }
+            | CoreError::AlreadyStarted => ErrorCode::Internal,
         }
     }
 }
