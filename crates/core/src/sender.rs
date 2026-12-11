@@ -1,8 +1,10 @@
+use crate::bitmap;
 use crate::error::{CoreError, Result};
 use crate::{Bitmap, offer::Offer};
 use pigeonrs_protocol::MAX_CHUNK_RETRIES;
 use pigeonrs_protocol::Message::{self};
 use std::collections::VecDeque;
+use std::sync::mpsc::Sender;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SenderState {
@@ -45,7 +47,13 @@ impl SenderMachine {
         match (self.state, msg) {
             // holt fehlende chunks aus der bitmap in die queue
             (SenderState::WaitingForAccept, Message::Accept { have }) => {
-                let bitmap = Bitmap::from_bytes(have, self.offer.manifest.chunk_count())?;
+                let bitmap =  match Bitmap::from_bytes(have, self.offer.manifest.chunk_count()) {
+                    Ok(bitmap) => bitmap, 
+                    Err(e) => {
+                        self.state = SenderState::Failed;
+                        return Err(e)
+                    }
+                };
                 self.queue = bitmap.missing().collect();
                 self.state = if self.queue.is_empty() {
                     SenderState::WaitingForDone
