@@ -72,6 +72,9 @@ pub enum CoreError {
 
     #[error("error from receiver: {code:?} {message}")]
     RemoteError { code: ErrorCode, message: String },
+
+    #[error("transfer has already ended")]
+    TransferEnded,
 }
 
 impl CoreError {
@@ -87,7 +90,8 @@ impl CoreError {
             | CoreError::InvalidFileName { .. }
             | CoreError::InvalidBitmap { .. }
             | CoreError::ChunkIndexOutOfRange { .. }
-            | CoreError::UnexpectedMessage { .. } => ErrorCode::InvalidMessage,
+            | CoreError::UnexpectedMessage { .. } 
+            | CoreError::TransferEnded => ErrorCode::InvalidMessage,
             CoreError::Open { .. }
             | CoreError::Read(_)
             | CoreError::Create { .. }

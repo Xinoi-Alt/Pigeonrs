@@ -44,6 +44,9 @@ impl SenderMachine {
     /// Verarbeitet eine Nachricht von Empfänger und prüft ob sie passend zu aktuellem Zustand ist
     /// bei Fehler wechselt der Zustand zu Failed und bleibt da
     pub fn handle(&mut self, msg: Message) -> Result<()> {
+        if self.state == SenderState::Finished || self.state == SenderState::Failed {
+            return Err(CoreError::TransferEnded)
+        }
         match (self.state, msg) {
             // holt fehlende chunks aus der bitmap in die queue
             (SenderState::WaitingForAccept, Message::Accept { have }) => {
