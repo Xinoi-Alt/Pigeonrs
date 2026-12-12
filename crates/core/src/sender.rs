@@ -1,10 +1,8 @@
-use crate::bitmap;
 use crate::error::{CoreError, Result};
 use crate::{Bitmap, offer::Offer};
 use pigeonrs_protocol::MAX_CHUNK_RETRIES;
 use pigeonrs_protocol::Message::{self};
 use std::collections::VecDeque;
-use std::sync::mpsc::Sender;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SenderState {
@@ -21,6 +19,7 @@ pub struct SenderMachine {
     state: SenderState,
     queue: VecDeque<usize>,
     retries: Vec<u8>,
+    sent: Vec<bool>,
 }
 
 impl SenderMachine {
@@ -32,6 +31,7 @@ impl SenderMachine {
             state: SenderState::Start,
             queue: VecDeque::new(),
             retries: vec![0; chunk_count],
+            sent: vec![false; chunk_count],
         }
     }
 
@@ -81,6 +81,11 @@ impl SenderMachine {
                     }
                 };
 
+                if !self.sent[index] {
+                    self.state = SenderState::Failed;
+                    return Err(CoreError::NackForUnsentChunk { index });
+                }
+
                 *count += 1;
                 if *count > MAX_CHUNK_RETRIES {
                     self.state = SenderState::Failed;
@@ -125,6 +130,10 @@ impl SenderMachine {
         match self.state {
             SenderState::Sending => {
                 let chunk = self.queue.pop_front();
+
+                if let Some(index) = chunk {
+                    self.sent[index] = true
+                }
                 if self.queue.is_empty() {
                     self.state = SenderState::WaitingForDone;
                 }
@@ -200,6 +209,7 @@ mod tests {
         let mut machine = machine();
         machine.start().unwrap();
         machine.handle(Message::Accept { have: vec![0] }).unwrap();
+        machine.next_chunk();
 
         // die erlaubten Wiederholungen gehen durch
         for _ in 0..MAX_CHUNK_RETRIES {

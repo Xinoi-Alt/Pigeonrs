@@ -78,6 +78,9 @@ pub enum CoreError {
 
     #[error("sender was already started")]
     AlreadyStarted,
+
+    #[error("nack for chunk {index} that was never sent")]
+    NackForUnsentChunk { index: usize },
 }
 
 impl CoreError {
@@ -94,7 +97,8 @@ impl CoreError {
             | CoreError::InvalidBitmap { .. }
             | CoreError::ChunkIndexOutOfRange { .. }
             | CoreError::UnexpectedMessage { .. }
-            | CoreError::TransferEnded => ErrorCode::InvalidMessage,
+            | CoreError::TransferEnded
+            | CoreError::NackForUnsentChunk { .. } => ErrorCode::InvalidMessage,
             CoreError::Open { .. }
             | CoreError::Read(_)
             | CoreError::Create { .. }
