@@ -36,6 +36,10 @@ pub enum TransportError {
         #[from]
         source: ProtocolError,
     },
+    //Fehler beim Zusammensetzen der Frames
+    #[error("invalid frame")]
+    InvalidFrame,
+
     //Fehler beim Handshake (Hello)
     #[error("protocol version mismatch: expected {expected}, found {found}")]
     VersionMismatch { expected: u16, found: u16 },

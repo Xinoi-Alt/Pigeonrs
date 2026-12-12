@@ -1,8 +1,8 @@
 //! Zerlegt Nachrichten in kleine Frames und setzt sie wieder zusammen.
-use pigeonrs_protocol::Message;
-use std::io::Write;
+use pigeonrs_protocol::{MAX_MESSAGE_LEN, Message};
+use std::io::{Read, Write};
 
-use crate::{Result, write_message};
+use crate::{Result, TransportError, write_message};
 
 /// Platz für den 16-Byte-Tag der Verschlüsselung.
 const TAG_LEN: usize = 16;
@@ -30,4 +30,55 @@ pub fn write_message_in_frames(writer: &mut impl Write, message: &Message) -> Re
 
     writer.flush()?;
     Ok(())
+}
+
+/// Liest ein Frame: erst 2 Byte Länge, dann genau so viele Bytes.
+/// Länge 0 ist ungültig, ein leeres Frame wird nie verschickt.
+fn read_frame(reader: &mut impl Read) -> Result<Vec<u8>> {
+    let mut header = [0u8; 2];
+    reader.read_exact(&mut header)?;
+
+    let len = u16::from_be_bytes(header) as usize;
+
+    if len == 0 {
+        return Err(TransportError::InvalidFrame);
+    }
+
+    let mut piece = vec![0u8; len];
+    reader.read_exact(&mut piece)?;
+    Ok(piece)
+}
+
+/// Liest Stücke, bis das Paket aus write_message wieder vollständig ist.
+/// Die ersten 4 Byte von Stück 1 sind die Nachrichtenlänge.
+pub fn read_message_in_frames(reader: &mut impl Read) -> Result<Message> {
+    let mut packet = read_frame(reader)?;
+
+    if packet.len() < 4 {
+        return Err(TransportError::InvalidFrame);
+    }
+
+    let message_len = u32::from_be_bytes([packet[0], packet[1], packet[2], packet[3]]) as usize;
+
+    // Gleiche Prüfung wie in read_message bevor weitergelesen wird.
+    if message_len == 0 {
+        return Err(TransportError::EmptyMessage);
+    }
+    if message_len > MAX_MESSAGE_LEN as usize {
+        return Err(TransportError::MessageTooLarge { len: message_len });
+    }
+
+    // Weitere Stücke anhängen, bis das Paket vollständig ist.
+    let packet_len = 4 + message_len;
+    while packet.len() < packet_len {
+        let piece = read_frame(reader)?;
+        packet.extend_from_slice(&piece);
+    }
+
+    if packet.len() != packet_len {
+        return Err(TransportError::InvalidFrame);
+    }
+
+    let message = Message::from_bytes(&packet[4..])?;
+    Ok(message)
 }

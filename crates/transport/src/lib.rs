@@ -8,7 +8,7 @@ mod handshake;
 pub use handshake::{hello_as_receiver, hello_as_sender};
 
 mod frame_split;
-pub use frame_split::{MAX_FRAME_LEN, write_message_in_frames};
+pub use frame_split::{MAX_FRAME_LEN, read_message_in_frames, write_message_in_frames};
 
 use std::net::{SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
 use std::sync::Arc;
