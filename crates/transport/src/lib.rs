@@ -7,6 +7,9 @@ pub use framing::{read_message, send_error, write_message};
 mod handshake;
 pub use handshake::{hello_as_receiver, hello_as_sender};
 
+mod frame_split;
+pub use frame_split::{MAX_FRAME_LEN, write_message_in_frames};
+
 use std::net::{SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
