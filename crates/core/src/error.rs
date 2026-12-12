@@ -1,4 +1,4 @@
-use pigeonrs_protocol::{ErrorCode, ProtocolError};
+use pigeonrs_protocol::{ErrorCode, ProtocolError, RejectReason};
 use std::{io, path::PathBuf};
 use thiserror::Error;
 
@@ -63,6 +63,24 @@ pub enum CoreError {
 
     #[error("offer too large: {len} byte")]
     OfferTooLarge { len: usize },
+
+    #[error("chunk {index} failed too many times")]
+    TooManyRetries { index: usize },
+
+    #[error("receiver rejected the offer: {0:?}")]
+    Rejected(RejectReason),
+
+    #[error("error from receiver: {code:?} {message}")]
+    RemoteError { code: ErrorCode, message: String },
+
+    #[error("transfer has already ended")]
+    TransferEnded,
+
+    #[error("sender was already started")]
+    AlreadyStarted,
+
+    #[error("nack for chunk {index} that was never sent")]
+    NackForUnsentChunk { index: usize },
 }
 
 impl CoreError {
@@ -78,13 +96,19 @@ impl CoreError {
             | CoreError::InvalidFileName { .. }
             | CoreError::InvalidBitmap { .. }
             | CoreError::ChunkIndexOutOfRange { .. }
-            | CoreError::UnexpectedMessage { .. } => ErrorCode::InvalidMessage,
+            | CoreError::UnexpectedMessage { .. }
+            | CoreError::TransferEnded
+            | CoreError::NackForUnsentChunk { .. } => ErrorCode::InvalidMessage,
             CoreError::Open { .. }
             | CoreError::Read(_)
             | CoreError::Create { .. }
             | CoreError::Write { .. }
             | CoreError::AlreadyExists { .. }
-            | CoreError::Protocol(_) => ErrorCode::Internal,
+            | CoreError::Protocol(_)
+            | CoreError::TooManyRetries { .. }
+            | CoreError::Rejected(_)
+            | CoreError::RemoteError { .. }
+            | CoreError::AlreadyStarted => ErrorCode::Internal,
         }
     }
 }
