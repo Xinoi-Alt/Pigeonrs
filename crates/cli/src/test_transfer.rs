@@ -2,6 +2,7 @@ use crate::subcommands::receive::receive_file;
 use crate::subcommands::send::send_file;
 use pigeonrs_core::hashing::{compute_manifest_hash, hash_chunk};
 use pigeonrs_protocol::{CHUNK_SIZE, ErrorCode, Message};
+use pigeonrs_transport::test_proxy::TestProxy;
 use pigeonrs_transport::{hello_as_sender, read_message, write_message};
 use std::fs;
 use std::net::SocketAddr;
@@ -152,4 +153,41 @@ fn broken_chunk_leaves_no_file_behind() {
     ));
     assert!(receiver.join().unwrap().is_err());
     assert!(!recv_dir.join("kaputt.txt").exists());
+}
+
+#[test]
+fn transfer_through_proxy_without_limits() {
+    let data: Vec<u8> = (0..2_621_440u32).map(|i| (i % 251) as u8).collect();
+    let send_dir = temp_dir("proxy_send");
+    let rec_dir = temp_dir("proxy_rec");
+    let source = send_dir.join("daten.bin");
+    fs::write(&source, &data).unwrap();
+
+    let (rec_addr, rec) = spawn_receiver(rec_dir.clone());
+    let proxy = TestProxy::start(rec_addr, vec![None]);
+    let sender = spawn_sender(proxy.addr, source);
+
+    sender.join().unwrap().unwrap();
+    rec.join().unwrap().unwrap();
+    assert_eq!(fs::read(rec_dir.join("daten.bin")).unwrap(), data);
+}
+
+#[test]
+fn proxy_cut_connection_makes_both_sides_fail() {
+    let data: Vec<u8> = (0..2_621_440u32).map(|i| (i % 251) as u8).collect();
+    let send_dir = temp_dir("proxy_fail_send");
+    let rec_dir = temp_dir("proxy_fail_rec");
+    let source = send_dir.join("daten.bin");
+    fs::write(&source, &data).unwrap();
+
+    let (rec_addr, rec) = spawn_receiver(rec_dir.clone());
+    let proxy = TestProxy::start(rec_addr, vec![Some(1_500_000)]);
+    let sender = spawn_sender(proxy.addr, source);
+
+    let sent = sender.join().unwrap();
+    let received = rec.join().unwrap();
+
+    assert!(sent.is_err());
+    assert!(received.is_err());
+    assert!(!rec_dir.join("daten.bin").exists()); // aktuell wird die halbe Datei gelöscht
 }

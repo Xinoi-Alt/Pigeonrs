@@ -3,7 +3,7 @@ use std::io::{Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::thread;
 
-struct TestProxy {
+pub struct TestProxy {
     pub addr: SocketAddr,
 }
 
