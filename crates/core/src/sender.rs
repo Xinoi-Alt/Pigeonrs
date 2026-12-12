@@ -134,6 +134,14 @@ impl SenderMachine {
             _ => None,
         }
     }
+
+    /// ruft Netzwerkschicht bei Timeout oder Verbindungsabbruch auf
+    pub fn abort(&mut self) {
+        if self.state != SenderState::Finished && self.state != SenderState::Failed {
+            self.state = SenderState::Failed;
+        }
+    }
+
     /// getter: aktueller Zustand
     pub fn state(&self) -> SenderState {
         self.state
