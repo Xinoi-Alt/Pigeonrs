@@ -90,3 +90,6 @@ mod test;
 
 #[cfg(test)]
 mod framing_props;
+
+#[cfg(test)]
+mod test_proxy;
