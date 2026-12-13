@@ -3,13 +3,13 @@ use std::io::{Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::thread;
 
+/// Proxy zwischen Sender und Empfänger, leitet Nachrichten weiter.
+/// Nach n Bytes beendet er die Verbindung
+/// Kann später genutzt werden, um Resume zu .part zu testen
 pub struct TestProxy {
     pub addr: SocketAddr,
 }
 
-/// Verbinded sich zum Sender und Empfänger und leitet Nachrichten weiter.
-/// Nach n Bytes beendet er die Verbindung
-/// Kann später genutzt werden, um Resume zu .part zu testen
 impl TestProxy {
     // starte die Proxy für den Test
     pub fn start(rec_addr: SocketAddr, cut_after: Vec<Option<u64>>) -> io::Result<Self> {
