@@ -2,6 +2,8 @@ use crate::error::{CoreError, Result};
 use crate::file_writer::is_safe_file_name;
 use crate::hashing::hash_file_with_chunk_size;
 use crate::manifest::Manifest;
+use crate::receiver::{ReceiverMachine, ReceiverState};
+use pigeonrs_protocol::Message;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -44,4 +46,28 @@ pub fn finalize_file(target_dir: &Path, file_name: &str, manifest: &Manifest) ->
     // klappt das löschen nicht ist das egal, die datei selbst ist ja fertig
     let _ = fs::remove_file(manifest_cache_path(target_dir, file_name));
     Ok(path)
+}
+
+/// alle chunks sind da: datei fertig machen und das done für den sender holen
+pub fn complete_transfer(
+    machine: &mut ReceiverMachine,
+    target_dir: &Path,
+) -> Result<(PathBuf, Message)> {
+    if machine.state() != ReceiverState::Finishing {
+        return Err(CoreError::TransferNotComplete);
+    }
+    let Some(offer) = machine.offer().cloned() else {
+        return Err(CoreError::TransferNotComplete);
+    };
+
+    match finalize_file(target_dir, &offer.file_name, &offer.manifest) {
+        Ok(path) => {
+            let done = machine.finish().ok_or(CoreError::TransferNotComplete)?;
+            Ok((path, done))
+        }
+        Err(err) => {
+            machine.abort();
+            Err(err)
+        }
+    }
 }
