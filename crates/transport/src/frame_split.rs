@@ -82,3 +82,35 @@ pub fn read_message_in_frames(reader: &mut impl Read) -> Result<Message> {
     let message = Message::from_bytes(&packet[4..])?;
     Ok(message)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Cursor;
+
+    /// Großer Chunk wird in mehrere Frames zerlegt und kommt unverändert wieder an.
+    #[test]
+    fn big_chunk_survives_frames() {
+        let message = Message::Chunk {
+            index: 0,
+            data: vec![7u8; 200000],
+        };
+
+        let mut buffer = Vec::new();
+        write_message_in_frames(&mut buffer, &message).unwrap();
+
+        // Erstes Frame ist voll: Frame-Länge ist 65.519.
+        let first_len = u16::from_be_bytes([buffer[0], buffer[1]]) as usize;
+        assert_eq!(first_len, MAX_FRAME_LEN);
+
+        let back = read_message_in_frames(&mut Cursor::new(buffer)).unwrap();
+        assert_eq!(back, message);
+    }
+
+    /// Frame mit Länge 0 wird abgelehnt.
+    #[test]
+    fn empty_frame_is_rejected() {
+        let result = read_message_in_frames(&mut Cursor::new([0u8; 2]));
+        assert!(matches!(result, Err(TransportError::InvalidFrame)));
+    }
+}
