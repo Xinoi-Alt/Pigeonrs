@@ -164,7 +164,7 @@ fn transfer_through_proxy_without_limits() {
     fs::write(&source, &data).unwrap();
 
     let (rec_addr, rec) = spawn_receiver(rec_dir.clone());
-    let proxy = TestProxy::start(rec_addr, vec![None]);
+    let proxy = TestProxy::start(rec_addr, vec![None]).unwrap();
     let sender = spawn_sender(proxy.addr, source);
 
     sender.join().unwrap().unwrap();
@@ -181,7 +181,7 @@ fn proxy_cut_connection_makes_both_sides_fail() {
     fs::write(&source, &data).unwrap();
 
     let (rec_addr, rec) = spawn_receiver(rec_dir.clone());
-    let proxy = TestProxy::start(rec_addr, vec![Some(1_500_000)]);
+    let proxy = TestProxy::start(rec_addr, vec![Some(1_500_000)]).unwrap();
     let sender = spawn_sender(proxy.addr, source);
 
     let sent = sender.join().unwrap();

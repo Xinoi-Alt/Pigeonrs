@@ -12,28 +12,33 @@ pub struct TestProxy {
 /// Kann später genutzt werden, um Resume zu .part zu testen
 impl TestProxy {
     // starte die Proxy für den Test
-    pub fn start(rec_addr: SocketAddr, cut_after: Vec<Option<u64>>) -> Self {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let addr = listener.local_addr().unwrap();
+    pub fn start(rec_addr: SocketAddr, cut_after: Vec<Option<u64>>) -> io::Result<Self> {
+        let listener = TcpListener::bind("127.0.0.1:0")?;
+        let addr = listener.local_addr()?;
 
-        thread::spawn(move || {
+        thread::spawn(move || -> io::Result<()> {
             for limit in cut_after {
-                let (sender, _) = listener.accept().expect("Verbidnung fehlgeschlagen!");
-                handle_connection(sender, rec_addr, limit);
+                let (sender, _) = listener.accept()?;
+                handle_connection(sender, rec_addr, limit)?;
             }
+            Ok(())
         });
-        Self { addr }
+        Ok(Self { addr })
     }
 }
 
-fn handle_connection(sender: TcpStream, rec_addr: SocketAddr, limit: Option<u64>) {
-    let receiver = TcpStream::connect(rec_addr).unwrap();
+fn handle_connection(
+    sender: TcpStream,
+    rec_addr: SocketAddr,
+    limit: Option<u64>,
+) -> io::Result<()> {
+    let receiver = TcpStream::connect(rec_addr)?;
 
     let mut sender_read = sender;
-    let mut sender_write = sender_read.try_clone().unwrap();
+    let mut sender_write = sender_read.try_clone()?;
 
     let mut receiver_write = receiver;
-    let mut receiver_read = receiver_write.try_clone().unwrap();
+    let mut receiver_read = receiver_write.try_clone()?;
 
     // Thread für Verbindung: Empfänger -> Sender (kein Limit)
     let rts = thread::spawn(move || {
@@ -41,7 +46,7 @@ fn handle_connection(sender: TcpStream, rec_addr: SocketAddr, limit: Option<u64>
         let _ = io::copy(&mut receiver_read, &mut sender_write);
     });
 
-    // Thread für Verbindung (aktueller): Sender -> Empfänger (hat Limit und bricht daher nach 'limit ab')
+    // Thread für Verbindung (aktueller): Sender -> Empfänger (hat Limit und bricht daher nach 'limit' ab)
     let _ = copy_limited(&mut sender_read, &mut receiver_write, limit);
 
     // Cleanup
@@ -49,6 +54,7 @@ fn handle_connection(sender: TcpStream, rec_addr: SocketAddr, limit: Option<u64>
     let _ = receiver_write.shutdown(Shutdown::Both);
     // warten bis Thread B fertig
     let _ = rts.join();
+    Ok(())
 }
 
 fn copy_limited(
@@ -74,7 +80,7 @@ fn proxy_limit_test() {
         got
     });
 
-    let proxy = TestProxy::start(rec_addr, vec![Some(300)]);
+    let proxy = TestProxy::start(rec_addr, vec![Some(300)]).unwrap();
 
     // Sender schickt 1000 Bytes, Fehler beim Schreiben sind egal
     let mut sender = TcpStream::connect(proxy.addr).unwrap();
