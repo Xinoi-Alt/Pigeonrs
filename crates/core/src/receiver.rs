@@ -1,6 +1,7 @@
 use crate::error::{CoreError, Result};
+use crate::hashing::hash_chunk;
 use crate::{Bitmap, offer::Offer};
-use pigeonrs_protocol::{Message, RejectReason};
+use pigeonrs_protocol::{MAX_CHUNK_RETRIES, Message, RejectReason};
 
 /// die zustände vom empfänger. das hello davor macht schon der handshake
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -32,6 +33,7 @@ pub struct ReceiverMachine {
     state: ReceiverState,
     offer: Option<Offer>,
     bitmap: Option<Bitmap>,
+    retries: Vec<u8>,
 }
 
 impl Default for ReceiverMachine {
@@ -46,6 +48,7 @@ impl ReceiverMachine {
             state: ReceiverState::WaitingForOffer,
             offer: None,
             bitmap: None,
+            retries: Vec::new(),
         }
     }
 
@@ -92,6 +95,16 @@ impl ReceiverMachine {
         Some(Message::Reject { reason })
     }
 
+    /// die datei ist fertig, gibt das done für den sender zurück
+    pub fn finish(&mut self) -> Option<Message> {
+        if self.state != ReceiverState::Finishing {
+            return None;
+        }
+        let manifest_hash = self.offer.as_ref()?.manifest.manifest_hash;
+        self.state = ReceiverState::Finished;
+        Some(Message::Done { manifest_hash })
+    }
+
     /// für timeout oder wenn die verbindung weg ist
     pub fn abort(&mut self) {
         if !self.is_over() {
@@ -125,14 +138,53 @@ impl ReceiverMachine {
 
             (ReceiverState::WaitingForOffer, msg @ Message::Offer { .. }) => {
                 let offer = Offer::from_message(msg)?;
+                self.retries = vec![0; offer.manifest.chunk_count()];
                 self.offer = Some(offer);
                 self.state = ReceiverState::Deciding;
                 Ok(ReceiverAction::Decide)
+            }
+
+            (ReceiverState::Receiving, Message::Chunk { index, data }) => {
+                self.on_chunk(index as usize, data)
             }
 
             _ => Err(CoreError::UnexpectedMessage {
                 expected: "valid message for current state",
             }),
         }
+    }
+
+    fn on_chunk(&mut self, index: usize, data: Vec<u8>) -> Result<ReceiverAction> {
+        let (Some(offer), Some(bitmap)) = (&self.offer, &mut self.bitmap) else {
+            return Err(CoreError::UnexpectedMessage { expected: "Offer" });
+        };
+
+        let count = offer.manifest.chunk_count();
+        if index >= count {
+            return Err(CoreError::ChunkIndexOutOfRange { index, count });
+        }
+        // den chunk haben wir schon
+        if bitmap.get(index) {
+            return Err(CoreError::UnexpectedMessage {
+                expected: "a missing chunk",
+            });
+        }
+
+        if hash_chunk(&data) != offer.manifest.chunk_hashes[index] {
+            // kaputt, also nochmal anfordern. nach zu vielen versuchen ist schluss
+            self.retries[index] += 1;
+            if self.retries[index] > MAX_CHUNK_RETRIES {
+                return Err(CoreError::HashMismatch);
+            }
+            return Ok(ReceiverAction::Send(Message::Nack {
+                index: index as u32,
+            }));
+        }
+
+        bitmap.set(index)?;
+        if bitmap.is_complete() {
+            self.state = ReceiverState::Finishing;
+        }
+        Ok(ReceiverAction::Write { index, data })
     }
 }
