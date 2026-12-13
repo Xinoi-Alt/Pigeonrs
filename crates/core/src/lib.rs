@@ -1,6 +1,7 @@
 pub mod bitmap;
 mod error;
 pub mod file_writer;
+pub mod finish;
 pub mod hashing;
 pub mod manifest;
 pub mod offer;
