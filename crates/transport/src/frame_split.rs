@@ -1,6 +1,6 @@
 //! Zerlegt Nachrichten in kleine Frames und setzt sie wieder zusammen.
 use pigeonrs_protocol::{MAX_MESSAGE_LEN, Message};
-use std::io::{Read, Write};
+use std::io::{self, Read, Write};
 
 use crate::{Result, TransportError, write_message};
 
@@ -11,8 +11,8 @@ const TAG_LEN: usize = 16;
 pub const MAX_FRAME_LEN: usize = u16::MAX as usize - TAG_LEN;
 
 /// Schreibt ein Frame: 2 Byte Länge, dahinter das Stück.
-/// Stück ist max. 65.519 Byte (kommt aus chunks), darum passt die Länge in u16.
-fn write_frame(writer: &mut impl Write, piece: &[u8]) -> Result<()> {
+/// Stück ist max. 65.519 Byte (begrenzt in write), darum passt die Länge in u16.
+fn write_frame(writer: &mut impl Write, piece: &[u8]) -> io::Result<()> {
     let header = (piece.len() as u16).to_be_bytes();
     writer.write_all(&header)?;
     writer.write_all(piece)?;
@@ -30,6 +30,35 @@ pub fn write_message_in_frames(writer: &mut impl Write, message: &Message) -> Re
 
     writer.flush()?;
     Ok(())
+}
+
+/// Hülle (Adapter) um eine Verbindung: Was hineingeschrieben wird, geht als Frames raus.
+pub struct FrameStream<S> {
+    inner: S,
+}
+
+impl<S> FrameStream<S> {
+    /// Packt eine Verbindung ein, z. B. einen TcpStream.
+    pub fn new(inner: S) -> FrameStream<S> {
+        FrameStream { inner }
+    }
+}
+
+impl<S: Write> Write for FrameStream<S> {
+    /// Schreibt höchstens ein Frame und meldet, wie viele Bytes davon raus sind.
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        if data.is_empty() {
+            return Ok(0);
+        }
+        let len = data.len().min(MAX_FRAME_LEN);
+        write_frame(&mut self.inner, &data[..len])?;
+        Ok(len)
+    }
+
+    /// Schickt Wartendes in inner sofort ab.
+    fn flush(&mut self) -> io::Result<()> {
+        self.inner.flush()
+    }
 }
 
 /// Liest ein Frame: erst 2 Byte Länge, dann genau so viele Bytes.
