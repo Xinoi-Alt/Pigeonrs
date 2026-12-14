@@ -11,7 +11,7 @@ use anyhow::{Context, bail};
 use pigeonrs_core::hashing::hash_file;
 use pigeonrs_core::{Bitmap, Offer};
 use pigeonrs_protocol::Message;
-use pigeonrs_transport::{hello_as_sender, read_message, send_error, write_message};
+use pigeonrs_transport::{FrameStream, hello_as_sender, read_message, send_error, write_message};
 
 /// `pigeonrs send <datei> --ip <ip>`: verbindet sich mit dem empfänger und schickt die datei rüber
 pub fn send(args: &SendArgs) -> anyhow::Result<()> {
@@ -58,6 +58,10 @@ pub fn send_file(
     device_name: &str,
     events: &Sender<TransferEvent>,
 ) -> anyhow::Result<()> {
+    // Ab hier läuft alles über Frames. (Shadowing)
+    let mut framed = FrameStream::new(stream);
+    let stream = &mut framed;
+
     // erstmal alle hashes ausrechnen, dafür wird die datei einmal komplett gelesen
     let manifest = hash_file(path)?;
     let file_name = path

@@ -14,7 +14,7 @@ use pigeonrs_core::hashing::hash_chunk;
 use pigeonrs_core::{Bitmap, CoreError, Manifest, Offer};
 use pigeonrs_protocol::{ErrorCode, Message, RejectReason};
 use pigeonrs_transport::{
-    Event, hello_as_receiver, read_message, send_error, serve, write_message,
+    Event, FrameStream, hello_as_receiver, read_message, send_error, serve, write_message,
 };
 
 use super::device_name;
@@ -92,6 +92,10 @@ pub fn receive_file(
     device_name: &str,
     events: &Sender<TransferEvent>,
 ) -> anyhow::Result<PathBuf> {
+    // Ab hier läuft alles über Frames. (Shadowing)
+    let mut framed = FrameStream::new(stream);
+    let stream = &mut framed;
+
     let peer = hello_as_receiver(stream, device_name)?;
     let _ = events.send(TransferEvent::Connected { peer });
 
