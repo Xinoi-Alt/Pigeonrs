@@ -7,6 +7,8 @@ pub use framing::{read_message, send_error, write_message};
 mod handshake;
 pub use handshake::{hello_as_receiver, hello_as_sender};
 
+pub mod test_proxy;
+
 use std::net::{SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -87,3 +89,6 @@ fn spawn_worker<F: Handler>(id: u64, stream: TcpStream, handler: Arc<F>, channel
 
 #[cfg(test)]
 mod test;
+
+#[cfg(test)]
+mod framing_props;

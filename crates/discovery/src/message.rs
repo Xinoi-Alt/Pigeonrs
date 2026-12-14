@@ -41,6 +41,7 @@ impl Announce {
     }
 
     /// Liest ein empfangenes Paket und prüft Länge, Magic, Version und Gerätename.
+    /// lässt postcard::from_bytes das packet wieder in bytes umwandeln
     pub fn from_bytes(bytes: &[u8]) -> Result<Announce> {
         if bytes.len() < MAGIC.len() || bytes.len() > MAX_PACKET_LEN {
             return Err(DiscoveryError::InvalidPacketLength {

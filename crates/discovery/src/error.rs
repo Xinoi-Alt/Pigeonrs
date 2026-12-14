@@ -34,6 +34,9 @@ pub enum DiscoveryError {
 
     #[error("failed to decode announce")]
     Decode { source: postcard::Error },
+
+    #[error("failed to set read timeout")]
+    SetReadTimeout { source: io::Error },
 }
 
 pub type Result<T> = std::result::Result<T, DiscoveryError>;
