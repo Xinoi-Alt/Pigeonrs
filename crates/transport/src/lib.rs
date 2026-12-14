@@ -9,6 +9,7 @@ pub use handshake::{hello_as_receiver, hello_as_sender};
 
 mod frame_split;
 pub use frame_split::{FrameStream, MAX_FRAME_LEN};
+pub mod test_proxy;
 
 use std::net::{SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
 use std::sync::Arc;
