@@ -122,7 +122,7 @@ fn broken_chunk_leaves_no_file_behind() {
     });
 
     // falscher sender: kündigt "richtig" an, schickt aber "falsch!"
-    let mut stream = TcpStream::connect(addr).unwrap();
+    let stream = TcpStream::connect(addr).unwrap();
     stream.set_read_timeout(Some(TIMEOUT)).unwrap();
     let mut stream = FrameStream::new(stream);
     hello_as_sender(&mut stream, "Sender PC").unwrap();
