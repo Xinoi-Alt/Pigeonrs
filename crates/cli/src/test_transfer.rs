@@ -3,7 +3,7 @@ use crate::subcommands::send::send_file;
 use pigeonrs_core::hashing::{compute_manifest_hash, hash_chunk};
 use pigeonrs_protocol::{CHUNK_SIZE, ErrorCode, Message};
 use pigeonrs_transport::test_proxy::TestProxy;
-use pigeonrs_transport::{hello_as_sender, read_message, write_message};
+use pigeonrs_transport::{FrameStream, hello_as_sender, read_message, write_message};
 use std::fs;
 use std::net::SocketAddr;
 use std::net::{TcpListener, TcpStream};
@@ -30,8 +30,9 @@ fn spawn_receiver(dir: PathBuf) -> (SocketAddr, JoinHandle<anyhow::Result<PathBu
 
     let handle = thread::spawn(move || {
         let (events, _rx) = mpsc::channel();
-        let (mut stream, _) = listener.accept().unwrap();
+        let (stream, _) = listener.accept().unwrap();
         stream.set_read_timeout(Some(TIMEOUT)).unwrap();
+        let mut stream = FrameStream::new(stream);
         receive_file(&mut stream, &dir, "Empfänger PC", &events)
     });
     (addr, handle)
@@ -40,8 +41,9 @@ fn spawn_receiver(dir: PathBuf) -> (SocketAddr, JoinHandle<anyhow::Result<PathBu
 fn spawn_sender(addr: SocketAddr, source: PathBuf) -> JoinHandle<anyhow::Result<()>> {
     thread::spawn(move || {
         let (events, _rx) = mpsc::channel();
-        let mut stream = TcpStream::connect(addr).unwrap();
+        let stream = TcpStream::connect(addr).unwrap();
         stream.set_read_timeout(Some(TIMEOUT)).unwrap();
+        let mut stream = FrameStream::new(stream);
         send_file(&mut stream, &source, "Sender PC", &events)
     })
 }
@@ -116,14 +118,16 @@ fn broken_chunk_leaves_no_file_behind() {
     let target = recv_dir.clone();
     let receiver = thread::spawn(move || {
         let (events, _rx) = mpsc::channel();
-        let (mut stream, _) = listener.accept().unwrap();
+        let (stream, _) = listener.accept().unwrap();
         stream.set_read_timeout(Some(TIMEOUT)).unwrap();
+        let mut stream = FrameStream::new(stream);
         receive_file(&mut stream, &target, "Empfänger PC", &events)
     });
 
     // falscher sender: kündigt "richtig" an, schickt aber "falsch!"
-    let mut stream = TcpStream::connect(addr).unwrap();
+    let stream = TcpStream::connect(addr).unwrap();
     stream.set_read_timeout(Some(TIMEOUT)).unwrap();
+    let mut stream = FrameStream::new(stream);
     hello_as_sender(&mut stream, "Sender PC").unwrap();
     let offer = Message::Offer {
         file_name: "kaputt.txt".to_string(),
