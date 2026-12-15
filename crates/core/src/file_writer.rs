@@ -5,6 +5,7 @@ use pigeonrs_protocol::MAX_FILE_NAME_LEN;
 use std::fs::{File, OpenOptions};
 use std::io::{ErrorKind, Write};
 use std::path::{Path,PathBuf};
+use std::io::{ErrorKind, Seek, SeekFrom, Write};
 
 //Legt die Datei im Zielordner an, join klebt Ordner und Dateinamen zusammen
 // bei zwei Verbindungen mit demselben Dateinamen gewinnt nur eine
@@ -56,12 +57,12 @@ pub fn is_safe_file_name(name: &str) -> bool {
         && !name.chars().any(char::is_control)
 }
 
-    /// hängt ".part" an Dateinamen
+/// hängt ".part" an Dateinamen
 pub fn part_path(target_dir: &Path, file_name: &str) -> PathBuf {
-    let name = format!("{file_name}.part");
-    target_dir.join(name)
+    target_dir.join(format!("{file_name}.part"))
 }
 
+/// legt .part-datei an und ändert sie auf zielgröße um 
 pub fn create_part_file(target_dir: &Path, file_name: &str, file_size: u64) -> Result<File> {
     if !is_safe_file_name(file_name) {
         return Err(CoreError::InvalidFileName {
@@ -69,17 +70,32 @@ pub fn create_part_file(target_dir: &Path, file_name: &str, file_size: u64) -> R
         });
     }
 
+    let final_path = target_dir.join(file_name);
+    if final_path.exists() {
+        return Err(CoreError::AlreadyExists { path: final_path });
+    }
+
     let path = part_path(target_dir, file_name);
 
-    // atomares prüfen und anlegen der Datei vom Betriebssystem
     match OpenOptions::new().write(true).create_new(true).open(&path) {
-        Ok(file) => match file.set_len(file_size) { 
+        Ok(file) => match file.set_len(file_size) {
             Ok(()) => Ok(file),
-            Err(source) => Err(CoreError::Create { path, source })
+            Err(source) => Err(CoreError::Create { path, source }),
         },
         Err(e) if e.kind() == ErrorKind::AlreadyExists => Err(CoreError::AlreadyExists { path }),
         Err(source) => Err(CoreError::Create { path, source }),
     }
 }
+
+/// schreibt einen chunk an seine stelle in der datei
+pub fn write_chunk(file: &mut File, index: usize, chunk_size: u32, data: &[u8]) -> Result<()> {
+    let offset = index as u64 * u64::from(chunk_size);
+    file.seek(SeekFrom::Start(offset))
+        .map_err(|source| CoreError::Write { source })?;
+    file.write_all(data)
+        .map_err(|source| CoreError::Write { source })?;
+    Ok(())
+}
+
 
 
