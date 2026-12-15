@@ -4,7 +4,7 @@ use crate::manifest::Manifest;
 use pigeonrs_protocol::MAX_FILE_NAME_LEN;
 use std::fs::{File, OpenOptions};
 use std::io::{ErrorKind, Write};
-use std::path::Path;
+use std::path::{Path,PathBuf};
 
 //Legt die Datei im Zielordner an, join klebt Ordner und Dateinamen zusammen
 // bei zwei Verbindungen mit demselben Dateinamen gewinnt nur eine
@@ -55,3 +55,31 @@ pub fn is_safe_file_name(name: &str) -> bool {
         && !name.contains(['/', '\\'])
         && !name.chars().any(char::is_control)
 }
+
+    /// hängt ".part" an Dateinamen
+pub fn part_path(target_dir: &Path, file_name: &str) -> PathBuf {
+    let name = format!("{file_name}.part");
+    target_dir.join(name)
+}
+
+pub fn create_part_file(target_dir: &Path, file_name: &str, file_size: u64) -> Result<File> {
+    if !is_safe_file_name(file_name) {
+        return Err(CoreError::InvalidFileName {
+            name: file_name.to_string(),
+        });
+    }
+
+    let path = part_path(target_dir, file_name);
+
+    // atomares prüfen und anlegen der Datei vom Betriebssystem
+    match OpenOptions::new().write(true).create_new(true).open(&path) {
+        Ok(file) => match file.set_len(file_size) { 
+            Ok(()) => Ok(file),
+            Err(source) => Err(CoreError::Create { path, source })
+        },
+        Err(e) if e.kind() == ErrorKind::AlreadyExists => Err(CoreError::AlreadyExists { path }),
+        Err(source) => Err(CoreError::Create { path, source }),
+    }
+}
+
+
