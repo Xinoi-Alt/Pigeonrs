@@ -14,7 +14,7 @@ use pigeonrs_core::hashing::hash_chunk;
 use pigeonrs_core::{Bitmap, CoreError, Manifest, Offer};
 use pigeonrs_protocol::{ErrorCode, Message, RejectReason};
 use pigeonrs_transport::{
-    Event, hello_as_receiver, read_message, send_error, serve, write_message,
+    Event, FrameStream, hello_as_receiver, read_message, send_error, serve, write_message,
 };
 
 use super::device_name;
@@ -47,7 +47,9 @@ pub fn receive(args: &ReceiveArgs) -> anyhow::Result<()> {
     // serve läuft für immer und ruft für jede verbindung den handler in einem neuen thread auf
     serve(
         (Ipv4Addr::UNSPECIFIED, args.port),
-        move |id, mut stream, _events| {
+        move |id, stream, _events| {
+            // Ab hier läuft alles über Frames.
+            let mut stream = FrameStream::new(stream);
             let path = receive_file(&mut stream, &dir, &name, &transfer_tx)
                 .map_err(|e| io::Error::other(format!("{e:#}")))?;
             println!("[{id}] Fertig: {} empfangen", path.display());

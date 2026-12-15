@@ -11,7 +11,7 @@ use anyhow::{Context, bail};
 use pigeonrs_core::hashing::hash_file;
 use pigeonrs_core::{Bitmap, Offer};
 use pigeonrs_protocol::Message;
-use pigeonrs_transport::{hello_as_sender, read_message, send_error, write_message};
+use pigeonrs_transport::{FrameStream, hello_as_sender, read_message, send_error, write_message};
 
 /// `pigeonrs send <datei> --ip <ip>`: verbindet sich mit dem empfänger und schickt die datei rüber
 pub fn send(args: &SendArgs) -> anyhow::Result<()> {
@@ -20,8 +20,10 @@ pub fn send(args: &SendArgs) -> anyhow::Result<()> {
     };
     let addr = SocketAddr::new(ip, args.port);
 
-    let mut stream =
+    let stream =
         TcpStream::connect(addr).with_context(|| format!("Verbindung zu {addr} fehlgeschlagen"))?;
+    // Ab hier läuft alles über Frames.
+    let mut stream = FrameStream::new(stream);
 
     let (tx, rx) = std::sync::mpsc::channel();
     let printer = std::thread::spawn(move || {
