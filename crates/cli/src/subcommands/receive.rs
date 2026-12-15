@@ -47,7 +47,9 @@ pub fn receive(args: &ReceiveArgs) -> anyhow::Result<()> {
     // serve läuft für immer und ruft für jede verbindung den handler in einem neuen thread auf
     serve(
         (Ipv4Addr::UNSPECIFIED, args.port),
-        move |id, mut stream, _events| {
+        move |id, stream, _events| {
+            // Ab hier läuft alles über Frames.
+            let mut stream = FrameStream::new(stream);
             let path = receive_file(&mut stream, &dir, &name, &transfer_tx)
                 .map_err(|e| io::Error::other(format!("{e:#}")))?;
             println!("[{id}] Fertig: {} empfangen", path.display());
@@ -92,10 +94,6 @@ pub fn receive_file(
     device_name: &str,
     events: &Sender<TransferEvent>,
 ) -> anyhow::Result<PathBuf> {
-    // Ab hier läuft alles über Frames. (Shadowing)
-    let mut framed = FrameStream::new(stream);
-    let stream = &mut framed;
-
     let peer = hello_as_receiver(stream, device_name)?;
     let _ = events.send(TransferEvent::Connected { peer });
 

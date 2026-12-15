@@ -20,8 +20,10 @@ pub fn send(args: &SendArgs) -> anyhow::Result<()> {
     };
     let addr = SocketAddr::new(ip, args.port);
 
-    let mut stream =
+    let stream =
         TcpStream::connect(addr).with_context(|| format!("Verbindung zu {addr} fehlgeschlagen"))?;
+    // Ab hier läuft alles über Frames.
+    let mut stream = FrameStream::new(stream);
 
     let (tx, rx) = std::sync::mpsc::channel();
     let printer = std::thread::spawn(move || {
@@ -58,10 +60,6 @@ pub fn send_file(
     device_name: &str,
     events: &Sender<TransferEvent>,
 ) -> anyhow::Result<()> {
-    // Ab hier läuft alles über Frames. (Shadowing)
-    let mut framed = FrameStream::new(stream);
-    let stream = &mut framed;
-
     // erstmal alle hashes ausrechnen, dafür wird die datei einmal komplett gelesen
     let manifest = hash_file(path)?;
     let file_name = path
