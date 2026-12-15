@@ -3,9 +3,8 @@ use crate::hashing::hash_file_with_chunk_size;
 use crate::manifest::Manifest;
 use pigeonrs_protocol::MAX_FILE_NAME_LEN;
 use std::fs::{File, OpenOptions};
-use std::io::{ErrorKind, Write};
-use std::path::{Path,PathBuf};
 use std::io::{ErrorKind, Seek, SeekFrom, Write};
+use std::path::{Path, PathBuf};
 
 //Legt die Datei im Zielordner an, join klebt Ordner und Dateinamen zusammen
 // bei zwei Verbindungen mit demselben Dateinamen gewinnt nur eine
@@ -34,9 +33,9 @@ pub fn write_block(file: &mut File, block: &[u8]) -> Result<()> {
     }
 }
 
-///Prüft die fertige Datei gegen das Manifest aus dem Offer
+///Prüft die fertig empfangene .part-Datei gegen das Manifest aus dem Offer
 pub fn verify_manifest(target_dir: &Path, file_name: &str, manifest: &Manifest) -> Result<()> {
-    let path = target_dir.join(file_name);
+    let path = part_path(target_dir, file_name);
     let actual = hash_file_with_chunk_size(&path, manifest.chunk_size)?;
 
     if &actual != manifest {
@@ -62,7 +61,7 @@ pub fn part_path(target_dir: &Path, file_name: &str) -> PathBuf {
     target_dir.join(format!("{file_name}.part"))
 }
 
-/// legt .part-datei an und ändert sie auf zielgröße um 
+/// legt .part-datei an und ändert sie auf zielgröße um
 pub fn create_part_file(target_dir: &Path, file_name: &str, file_size: u64) -> Result<File> {
     if !is_safe_file_name(file_name) {
         return Err(CoreError::InvalidFileName {
@@ -96,6 +95,3 @@ pub fn write_chunk(file: &mut File, index: usize, chunk_size: u32, data: &[u8]) 
         .map_err(|source| CoreError::Write { source })?;
     Ok(())
 }
-
-
-
