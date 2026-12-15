@@ -201,7 +201,7 @@ fn receive_chunks(
     drop(file);
 
     if verify_manifest(target_dir, file_name, manifest).is_err() {
-        send_error(stream, ErrorCode::HashMismatch, "File Hash ist inkorrekt");
+        send_error(stream, ErrorCode::HashMismatch, "file hash is incorrect");
         bail!("File Hash falsch");
     }
     Ok(())
