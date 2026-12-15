@@ -1,6 +1,6 @@
 use crate::subcommands::TransferEvent;
 use std::fs::File;
-use std::io::{Read, Write};
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::path::Path;
 use std::sync::mpsc::Sender;
@@ -9,7 +9,7 @@ use super::device_name;
 use crate::SendArgs;
 use anyhow::{Context, bail};
 use pigeonrs_core::hashing::hash_file;
-use pigeonrs_core::{Bitmap, Offer};
+use pigeonrs_core::{CoreError, Offer, SenderMachine, SenderState};
 use pigeonrs_protocol::Message;
 use pigeonrs_transport::{FrameStream, hello_as_sender, read_message, send_error, write_message};
 
@@ -70,61 +70,69 @@ pub fn send_file(
 
     // prüft Dateiname und Größe, bevor wir uns überhaupt verbinden
     let offer = Offer::new(file_name, manifest)?;
-    let manifest = &offer.manifest;
+    let manifest = offer.manifest.clone();
+    let mut machine = SenderMachine::new(offer);
 
     let peer = hello_as_sender(stream, device_name)?;
     let _ = events.send(TransferEvent::Connected { peer: peer.clone() });
 
-    write_message(stream, &offer.to_message())?;
+    write_message(stream, &machine.start()?)?;
 
-    let have = match read_message(stream)? {
-        Message::Accept { have } => have,
-        Message::Reject { reason } => bail!("{peer} hat abgelehnt: {reason:?}"),
-        Message::Error { code, message } => bail!("Fehler von {peer}: {code:?} {message}"),
-        other => bail!("unerwartete Nachricht statt Accept: {other:?}"),
-    };
-
-    // die bitmap muss genau zu den chunks passen, sonst ist der empfänger kaputt
-    let have = match Bitmap::from_bytes(have, manifest.chunk_count()) {
-        Ok(have) => have,
-        Err(e) => {
-            send_error(stream, e.error_code(), e.to_string());
-            bail!("ungültiges Accept von {peer}: {e}");
-        }
-    };
-
-    // alle chunks der reihe nach schicken, die der empfänger noch nicht hat
     let mut file = File::open(path)?;
-    for index in 0..manifest.chunk_count() {
-        let len = manifest
-            .chunk_len(index)
-            .context("Länge des Chunks nicht bekannt")?;
-        let mut data = vec![0u8; len];
-        file.read_exact(&mut data)?;
+    let total_chunks = manifest.chunk_count();
+    let mut sent = 0;
 
-        if !have.get(index) {
-            write_message(
-                stream,
-                &Message::Chunk {
-                    index: index as u32,
-                    data,
-                },
-            )?;
-        }
-        // fortschritt melden, auch für schon vorhandene Chunks
-        let _ = events.send(TransferEvent::Progress {
-            done_chunks: index + 1,
-            total_chunks: manifest.chunk_count(),
-        });
-    }
+    // Sendermaschine die in jedem Zustand sagt was als nächstes passiert
+    loop {
+        match machine.state() {
+            SenderState::Finished => {
+                let _ = events.send(TransferEvent::Finished);
+                return Ok(());
+            }
+            SenderState::Failed => bail!("Übertragung zu {peer} fehlgeschlagen"),
+            SenderState::Sending => {
+                let Some(index) = machine.next_chunk() else {
+                    bail!("Zustand Sending aber kein Chunk");
+                };
+                let len = manifest
+                    .chunk_len(index)
+                    .context("Länge des Chunks nicht bekannt")?;
 
-    match read_message(stream)? {
-        Message::Done { manifest_hash } if manifest_hash == manifest.manifest_hash => {
-            let _ = events.send(TransferEvent::Finished);
-            Ok(())
+                file.seek(SeekFrom::Start(
+                    index as u64 * u64::from(manifest.chunk_size),
+                ))?;
+                let mut data = vec![0u8; len];
+                file.read_exact(&mut data)?;
+
+                write_message(
+                    stream,
+                    &Message::Chunk {
+                        index: index as u32,
+                        data,
+                    },
+                )?;
+
+                sent += 1;
+
+                let _ = events.send(TransferEvent::Progress {
+                    done_chunks: sent.min(total_chunks),
+                    total_chunks,
+                });
+            }
+            _ => {
+                let message = read_message(stream)?;
+                if let Err(e) = machine.handle(message) {
+                    match e {
+                        CoreError::Rejected(_) | CoreError::RemoteError { .. } => {
+                            bail!("Error -> {peer}: {e}")
+                        }
+                        _ => {
+                            send_error(stream, e.error_code(), e.to_string());
+                            bail!("Error -> {peer}: {e}")
+                        }
+                    }
+                }
+            }
         }
-        Message::Done { .. } => bail!("Empfänger meldet einen anderen Datei-Hash"),
-        Message::Error { code, message } => bail!("Fehler von {peer}: {code:?} {message}"),
-        other => bail!("unerwartete Nachricht statt Done: {other:?}"),
     }
 }
