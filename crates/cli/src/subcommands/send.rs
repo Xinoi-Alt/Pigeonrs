@@ -70,6 +70,7 @@ pub fn send_file(
 
     // prüft Dateiname und Größe, bevor wir uns überhaupt verbinden
     let offer = Offer::new(file_name, manifest)?;
+    // clone da die SenderMachine offer "übernimmt"
     let manifest = offer.manifest.clone();
     let mut machine = SenderMachine::new(offer);
 
@@ -97,7 +98,8 @@ pub fn send_file(
                 let len = manifest
                     .chunk_len(index)
                     .context("Länge des Chunks nicht bekannt")?;
-
+                // Setzt Leseposition an index * chunk_size also den bestimmten Chunk der bei Nack
+                // neugesendet werden soll
                 file.seek(SeekFrom::Start(
                     index as u64 * u64::from(manifest.chunk_size),
                 ))?;
