@@ -1,7 +1,7 @@
-pub mod doctor;
-pub mod peers;
-pub mod receive;
-pub mod send;
+mod receive;
+mod send;
+pub use send::send_file;
+pub use receive::receive_file;
 
 use pigeonrs_protocol::MAX_DEVICE_NAME_LEN;
 
@@ -29,3 +29,6 @@ pub fn device_name() -> String {
         name
     }
 }
+
+#[cfg(test)]
+mod tests;

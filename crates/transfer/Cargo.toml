@@ -1,0 +1,11 @@
+[package]
+name = "pigeonrs-transfer"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+pigeonrs-protocol = { path = "../protocol" }
+pigeonrs-core = { path = "../core" }
+pigeonrs-transport = { path = "../transport" }
+anyhow.workspace = true
+gethostname = "1.1.0"
