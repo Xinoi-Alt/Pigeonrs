@@ -1,7 +1,7 @@
 mod receive;
 mod send;
-pub use send::send_file;
 pub use receive::receive_file;
+pub use send::send_file;
 
 use pigeonrs_protocol::MAX_DEVICE_NAME_LEN;
 

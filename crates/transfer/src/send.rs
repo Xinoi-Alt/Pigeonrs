@@ -10,7 +10,6 @@ use pigeonrs_core::{CoreError, Offer, SenderMachine, SenderState};
 use pigeonrs_protocol::Message;
 use pigeonrs_transport::{hello_as_sender, read_message, send_error, write_message};
 
-
 /// ablauf beim sender: hello → offer → auf accept warten → chunks schicken → done checken
 pub fn send_file(
     stream: &mut (impl Read + Write),

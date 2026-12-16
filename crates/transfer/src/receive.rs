@@ -11,10 +11,7 @@ use pigeonrs_core::{
     Bitmap, CoreError, Manifest, Offer, ReceiverAction, ReceiverMachine, ReceiverState,
 };
 use pigeonrs_protocol::{ErrorCode, RejectReason};
-use pigeonrs_transport::{
-    hello_as_receiver, read_message, send_error, write_message,
-};
-
+use pigeonrs_transport::{hello_as_receiver, read_message, send_error, write_message};
 
 /// ablauf beim empfänger: hello → offer checken → accept oder reject → chunks checken und schreiben → done
 pub fn receive_file(
