@@ -9,7 +9,7 @@ use std::sync::mpsc::Sender;
 use std::thread;
 
 use anyhow::bail;
-use pigeonrs_core::file_writer::{create_file, verify_manifest, write_block};
+use pigeonrs_core::file_writer::{create_part_file, part_path, verify_manifest, write_chunk};
 use pigeonrs_core::hashing::hash_chunk;
 use pigeonrs_core::{Bitmap, CoreError, Manifest, Offer};
 use pigeonrs_protocol::{ErrorCode, Message, RejectReason};
@@ -120,7 +120,8 @@ pub fn receive_file(
     // Datei wird vor dem Accept angelegt und nicht erst beim ersten chunk
     // Bei Datei mit gleichem Namen -> direkt ein Reject
     let path = target_dir.join(&file_name);
-    let file = match create_file(target_dir, &file_name) {
+    let part = part_path(target_dir, &file_name);
+    let file = match create_part_file(target_dir, &file_name, manifest.file_size) {
         Ok(file) => file,
         Err(CoreError::AlreadyExists { path }) => {
             write_message(
@@ -144,9 +145,12 @@ pub fn receive_file(
         .and_then(|()| receive_chunks(stream, file, target_dir, &file_name, &manifest, events));
     // check if Thread terminated with error
     if let Err(e) = result {
-        let _ = fs::remove_file(&path);
+        let _ = fs::remove_file(&part);
         return Err(e);
     }
+
+    // alles da und geprüft -> .part bekommt den richtigen Namen
+    fs::rename(&part, &path)?;
 
     write_message(
         stream,
@@ -181,7 +185,7 @@ fn receive_chunks(
             send_error(stream, ErrorCode::HashMismatch, "chunk invalid");
             bail!("Chunk {index} ist fehlerhaft");
         }
-        write_block(&mut file, &data)?;
+        write_chunk(&mut file, expected, manifest.chunk_size, &data)?;
         let _ = events.send(TransferEvent::Progress {
             done_chunks: expected + 1,
             total_chunks: manifest.chunk_count(),

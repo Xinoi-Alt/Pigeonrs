@@ -1,5 +1,7 @@
 use super::*;
-use crate::file_writer::{create_file, is_safe_file_name, verify_manifest, write_block};
+use crate::file_writer::{
+    create_file, create_part_file, is_safe_file_name, verify_manifest, write_chunk,
+};
 use std::io::Cursor;
 use std::path::PathBuf;
 
@@ -28,10 +30,10 @@ fn temp_dir(name: &str) -> PathBuf {
 #[test]
 fn written_file_is_verified() {
     let dir = temp_dir("written_file");
-    let mut file = create_file(&dir, "pigeonrs_test.txt").unwrap();
-    write_block(&mut file, b"hallo").unwrap();
 
-    let manifest = hash_file(&dir.join("pigeonrs_test.txt")).unwrap();
+    let manifest = hash_reader(Cursor::new(b"hallo"), MIN_CHUNK_SIZE).unwrap();
+    let mut file = create_part_file(&dir, "pigeonrs_test.txt", 5).unwrap();
+    write_chunk(&mut file, 0, manifest.chunk_size, b"hallo").unwrap();
     assert!(verify_manifest(&dir, "pigeonrs_test.txt", &manifest).is_ok());
 
     let mut falsch = manifest.clone();
