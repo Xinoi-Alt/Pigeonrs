@@ -6,7 +6,6 @@ use pigeonrs_protocol::Message;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-
 /// hier liegt das manifest, damit man später weitermachen kann
 pub fn manifest_cache_path(target_dir: &Path, file_name: &str) -> PathBuf {
     target_dir.join(format!("{file_name}.pigeonrs"))
@@ -20,7 +19,7 @@ pub fn finalize_file(target_dir: &Path, file_name: &str, manifest: &Manifest) ->
         });
     }
 
-       // bei einem fehler bleibt die part datei liegen
+    // bei einem fehler bleibt die part datei liegen
     verify_manifest(target_dir, file_name, manifest)?;
     let part = part_path(target_dir, file_name);
 
