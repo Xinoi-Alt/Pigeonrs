@@ -31,6 +31,17 @@ pub enum CoreError {
         source: io::Error,
     },
 
+    #[error("failed to rename {from} to {to}")]
+    Rename {
+        from: PathBuf,
+        to: PathBuf,
+        #[source]
+        source: io::Error,
+    },
+
+    #[error("not all chunks have arrived yet")]
+    TransferNotComplete,
+
     #[error(transparent)]
     Protocol(#[from] ProtocolError),
 
@@ -103,6 +114,8 @@ impl CoreError {
             | CoreError::Read(_)
             | CoreError::Create { .. }
             | CoreError::Write { .. }
+            | CoreError::Rename { .. }
+            | CoreError::TransferNotComplete
             | CoreError::AlreadyExists { .. }
             | CoreError::Protocol(_)
             | CoreError::TooManyRetries { .. }
