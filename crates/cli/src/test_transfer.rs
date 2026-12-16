@@ -1,13 +1,16 @@
 use crate::subcommands::receive::receive_file;
 use crate::subcommands::send::send_file;
-use pigeonrs_core::hashing::{compute_manifest_hash, hash_chunk};
+use pigeonrs_core::hashing::{compute_manifest_hash, hash_chunk, hash_reader};
+use pigeonrs_core::{Bitmap, Offer};
 use pigeonrs_protocol::{CHUNK_SIZE, ErrorCode, Message};
 use pigeonrs_transport::test_proxy::TestProxy;
-use pigeonrs_transport::{FrameStream, hello_as_sender, read_message, write_message};
+use pigeonrs_transport::{
+    FrameStream, hello_as_receiver, hello_as_sender, read_message, write_message,
+};
 use std::fs;
 use std::net::SocketAddr;
 use std::net::{TcpListener, TcpStream};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::thread;
 use std::thread::JoinHandle;
@@ -110,12 +113,10 @@ fn existing_file_is_rejected() {
     assert_eq!(fs::read(recv_dir.join("da.txt")).unwrap(), b"alt");
 }
 
-#[test]
-fn broken_chunk_leaves_no_file_behind() {
-    let recv_dir = temp_dir("broken_recv");
+fn fake_sender(recv_dir: &Path) -> (FrameStream<TcpStream>, JoinHandle<anyhow::Result<PathBuf>>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap();
-    let target = recv_dir.clone();
+    let target = recv_dir.to_path_buf();
     let receiver = thread::spawn(move || {
         let (events, _rx) = mpsc::channel();
         let (stream, _) = listener.accept().unwrap();
@@ -124,11 +125,30 @@ fn broken_chunk_leaves_no_file_behind() {
         receive_file(&mut stream, &target, "Empfänger PC", &events)
     });
 
-    // falscher sender: kündigt "richtig" an, schickt aber "falsch!"
     let stream = TcpStream::connect(addr).unwrap();
     stream.set_read_timeout(Some(TIMEOUT)).unwrap();
     let mut stream = FrameStream::new(stream);
     hello_as_sender(&mut stream, "Sender PC").unwrap();
+    (stream, receiver)
+}
+
+/// offer für `data`, wobei jeder chunk `chunk_size` groß ist
+fn offer_for(file_name: &str, data: &[u8], chunk_size: u32) -> (Message, Vec<Vec<u8>>) {
+    let manifest = hash_reader(data, chunk_size).unwrap();
+    let offer = Offer::new(file_name.to_string(), manifest).unwrap();
+    let chunks = data
+        .chunks(chunk_size as usize)
+        .map(<[u8]>::to_vec)
+        .collect();
+    (offer.to_message(), chunks)
+}
+
+#[test]
+fn broken_chunk_is_requested_three_times_then_transfer_fails() {
+    let recv_dir = temp_dir("broken_recv");
+    let (mut stream, receiver) = fake_sender(&recv_dir);
+
+    // falscher sender: kündigt "richtig" an, schickt aber immer "falsch!"
     let offer = Message::Offer {
         file_name: "kaputt.txt".to_string(),
         file_size: 7,
@@ -145,9 +165,17 @@ fn broken_chunk_leaves_no_file_behind() {
         index: 0,
         data: b"falsch!".to_vec(),
     };
-    write_message(&mut stream, &chunk).unwrap();
 
-    // empfänger meldet den fehler und die halbe datei ist wieder weg
+    // die ersten 3 falschen versuche werden neu angefordert ...
+    for _ in 0..3 {
+        write_message(&mut stream, &chunk).unwrap();
+        assert_eq!(
+            read_message(&mut stream).unwrap(),
+            Message::Nack { index: 0 }
+        );
+    }
+    // ... beim vierten ist schluss
+    write_message(&mut stream, &chunk).unwrap();
     assert!(matches!(
         read_message(&mut stream).unwrap(),
         Message::Error {
@@ -155,8 +183,81 @@ fn broken_chunk_leaves_no_file_behind() {
             ..
         }
     ));
+
+    // die halbe datei ist wieder weg
     assert!(receiver.join().unwrap().is_err());
     assert!(!recv_dir.join("kaputt.txt").exists());
+    assert!(!recv_dir.join("kaputt.txt.part").exists());
+}
+
+/// 2. empfänger: erst kaputter chunk → nack, dann der richtige → datei kommt an
+#[test]
+fn receiver_accepts_chunk_after_nack() {
+    let recv_dir = temp_dir("nack_ok_recv");
+    let (mut stream, receiver) = fake_sender(&recv_dir);
+
+    let (offer, chunks) = offer_for("nack.txt", b"richtig", CHUNK_SIZE);
+    write_message(&mut stream, &offer).unwrap();
+    assert!(matches!(
+        read_message(&mut stream).unwrap(),
+        Message::Accept { .. }
+    ));
+
+    // erst kaputt → nack, dann der richtige chunk → done
+    let kaputt = Message::Chunk {
+        index: 0,
+        data: b"falsch!".to_vec(),
+    };
+    write_message(&mut stream, &kaputt).unwrap();
+    assert_eq!(
+        read_message(&mut stream).unwrap(),
+        Message::Nack { index: 0 }
+    );
+    let richtig = Message::Chunk {
+        index: 0,
+        data: chunks[0].clone(),
+    };
+    write_message(&mut stream, &richtig).unwrap();
+    assert!(matches!(
+        read_message(&mut stream).unwrap(),
+        Message::Done { .. }
+    ));
+
+    receiver.join().unwrap().unwrap();
+    assert_eq!(fs::read(recv_dir.join("nack.txt")).unwrap(), b"richtig");
+}
+
+/// 3. sender: bekommt ein nack → schickt denselben chunk nochmal
+#[test]
+fn sender_sends_chunk_again_after_nack() {
+    let send_dir = temp_dir("nack_send");
+    let source = send_dir.join("nack.txt");
+    fs::write(&source, b"hallo welt").unwrap();
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let sender = spawn_sender(addr, source);
+
+    // falscher empfänger: nimmt an, fordert den ersten chunk einmal neu an
+    let (stream, _) = listener.accept().unwrap();
+    stream.set_read_timeout(Some(TIMEOUT)).unwrap();
+    let mut stream = FrameStream::new(stream);
+    hello_as_receiver(&mut stream, "Empfänger PC").unwrap();
+    let offer = Offer::from_message(read_message(&mut stream).unwrap()).unwrap();
+    let accept = Bitmap::new(offer.manifest.chunk_count()).to_accept();
+    write_message(&mut stream, &accept).unwrap();
+
+    let first = read_message(&mut stream).unwrap();
+    assert!(matches!(first, Message::Chunk { index: 0, .. }));
+    write_message(&mut stream, &Message::Nack { index: 0 }).unwrap();
+    let second = read_message(&mut stream).unwrap();
+    assert_eq!(first, second);
+
+    let done = Message::Done {
+        manifest_hash: offer.manifest.manifest_hash,
+    };
+    write_message(&mut stream, &done).unwrap();
+    sender.join().unwrap().unwrap();
 }
 
 #[test]

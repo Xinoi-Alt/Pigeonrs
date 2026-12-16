@@ -1,7 +1,5 @@
 use super::*;
-use crate::file_writer::{
-    create_file, create_part_file, is_safe_file_name, verify_manifest, write_chunk,
-};
+use crate::file_writer::{create_part_file, is_safe_file_name, verify_manifest, write_chunk};
 use std::io::Cursor;
 use std::path::PathBuf;
 
@@ -95,20 +93,6 @@ fn fehlende_datei_nennt_den_pfad() {
     assert!(err.to_string().contains("gibt-es-nicht.bin"));
 }
 
-// race condition checken
-#[test]
-fn create_file_refuses_existing_file() {
-    let dir = std::env::temp_dir().join("pigeonrs_test_create_new");
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-
-    create_file(&dir, "a.txt").unwrap();
-    assert!(matches!(
-        create_file(&dir, "a.txt"),
-        Err(CoreError::AlreadyExists { .. })
-    ));
-}
-
 #[test]
 fn unsafe_file_names_are_rejected() {
     assert!(is_safe_file_name("foto.jpg"));
@@ -130,14 +114,4 @@ fn unsafe_file_names_are_rejected() {
             "{name:?} hätte abgelehnt werden müssen"
         );
     }
-}
-
-// create_file legt bei unsicheren namen nichts an
-#[test]
-fn create_file_refuses_unsafe_name() {
-    let dir = temp_dir("unsafe_name");
-    assert!(matches!(
-        create_file(&dir, "../x"),
-        Err(CoreError::InvalidFileName { .. })
-    ));
 }
