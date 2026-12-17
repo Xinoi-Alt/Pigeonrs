@@ -47,12 +47,14 @@ pub fn receive_file(
         Err(e) => return Err(e.into()),
     };
 
+    // Get Bitmap
     let have = valid_chunks(target_dir, &file_name, &manifest)?;
     let have_chunk_count = have.count_have();
 
-    // get Bitmap with already existing Chunks
     let accept_msg = machine.accept(have).context("Accept nicht möglich")?;
 
+    // ab hier gehört file diesen thread: bei Fehler löschen
+    // store result from Thread
     write_message(stream, &accept_msg)?;
     receive_chunks(
         stream,
@@ -63,6 +65,7 @@ pub fn receive_file(
         have_chunk_count,
     )?;
 
+    // Transfer fertig
     let (path, done_msg) = match complete_transfer(&mut machine, target_dir) {
         Ok(ok) => ok,
         Err(e) => {
