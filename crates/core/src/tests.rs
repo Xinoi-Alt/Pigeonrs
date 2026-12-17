@@ -1,5 +1,7 @@
 use super::*;
-use crate::file_writer::{is_safe_file_name, open_part_file, verify_manifest, write_chunk};
+use crate::file_writer::{
+    is_safe_file_name, open_part_file, part_path, valid_chunks, verify_manifest, write_chunk,
+};
 use std::io::Cursor;
 use std::path::PathBuf;
 
@@ -114,4 +116,22 @@ fn unsafe_file_names_are_rejected() {
             "{name:?} hätte abgelehnt werden müssen"
         );
     }
+}
+
+#[test]
+fn valid_chunks_marks_only_intact_chunks() {
+    let dir = temp_dir("valid_chunks");
+    let data = test_data(10_000); // 3 chunks bei 4096 byte
+    let size = MIN_CHUNK_SIZE as usize;
+    let manifest = hash_reader(Cursor::new(data.as_slice()), MIN_CHUNK_SIZE).unwrap();
+
+    let mut part = data.clone();
+    part[size] ^= 0xFF; // chunk 1 kaputt
+    std::fs::write(part_path(&dir, "x.bin"), &part).unwrap();
+
+    let have = valid_chunks(&dir, "x.bin", &manifest).unwrap();
+    assert!(have.get(0));
+    assert!(!have.get(1));
+    assert!(have.get(2)); // letzter, kürzerer chunk
+    assert_eq!(have.count_have(), 2);
 }
