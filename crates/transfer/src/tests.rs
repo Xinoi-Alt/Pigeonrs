@@ -186,7 +186,7 @@ fn broken_chunk_is_requested_three_times_then_transfer_fails() {
     // die halbe datei ist wieder weg
     assert!(receiver.join().unwrap().is_err());
     assert!(!recv_dir.join("kaputt.txt").exists());
-    assert!(!recv_dir.join("kaputt.txt.part").exists());
+    assert!(recv_dir.join("kaputt.txt.part").exists());
 }
 
 /// 2. empfänger: erst kaputter chunk → nack, dann der richtige → datei kommt an
@@ -293,5 +293,6 @@ fn proxy_cut_connection_makes_both_sides_fail() {
 
     assert!(sent.is_err());
     assert!(received.is_err());
-    assert!(!rec_dir.join("daten.bin").exists()); // aktuell wird die halbe Datei gelöscht
+    assert!(!rec_dir.join("daten.bin").exists());
+    assert!(rec_dir.join("daten.bin.part").exists()); // bleibt für Resume
 }
