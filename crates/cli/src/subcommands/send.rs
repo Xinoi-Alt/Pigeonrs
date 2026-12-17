@@ -1,11 +1,10 @@
 use std::io::Write;
-use std::net::{SocketAddr, TcpStream};
+use std::net::SocketAddr;
 
 use crate::SendArgs;
-use anyhow::{Context, bail};
-use pigeonrs_transport::FrameStream;
+use anyhow::bail;
 
-use pigeonrs_transfer::{TransferEvent, device_name, send_file};
+use pigeonrs_transfer::{TransferEvent, device_name, send_to};
 
 /// `pigeonrs send <datei> --ip <ip>`: verbindet sich mit dem empfänger und schickt die datei rüber
 pub fn send(args: &SendArgs) -> anyhow::Result<()> {
@@ -13,11 +12,6 @@ pub fn send(args: &SendArgs) -> anyhow::Result<()> {
         bail!("Senden an einen Gerätenamen geht noch nicht, bitte --ip <IP> angeben");
     };
     let addr = SocketAddr::new(ip, args.port);
-
-    let stream =
-        TcpStream::connect(addr).with_context(|| format!("Verbindung zu {addr} fehlgeschlagen"))?;
-    // Ab hier läuft alles über Frames.
-    let mut stream = FrameStream::new(stream);
 
     let (tx, rx) = std::sync::mpsc::channel();
     let printer = std::thread::spawn(move || {
@@ -35,7 +29,7 @@ pub fn send(args: &SendArgs) -> anyhow::Result<()> {
             }
         }
     });
-    let result = send_file(&mut stream, &args.file, &device_name(), &tx);
+    let result = send_to(addr, &args.file, &device_name(), &tx);
     drop(tx);
     let _ = printer.join();
     if result.is_err() {
