@@ -9,7 +9,6 @@ use pigeonrs_transport::{Event, FrameStream, serve};
 use crate::{
     CONNECT_TIMEOUT, IO_TIMEOUT, SENDER_READ_TIMEOUT, TransferEvent, receive_file, send_file,
 };
-use crate::{TransferEvent, receive_file, send_file};
 
 /// verbindet sich mit dem Empfänger und schickt die Datei
 pub fn send_to(

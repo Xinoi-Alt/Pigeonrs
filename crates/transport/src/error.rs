@@ -1,4 +1,5 @@
 use pigeonrs_protocol::{ErrorCode, ProtocolError};
+use std::io::ErrorKind;
 use thiserror::Error;
 
 #[derive(Debug, Error)]
@@ -19,10 +20,10 @@ pub enum TransportError {
     },
 
     #[error("reading or writing error")]
-    Io {
-        #[from]
-        source: std::io::Error,
-    },
+    Io { source: std::io::Error },
+
+    #[error("timeout: peer did not respond in time")]
+    Timeout,
 
     //Fehler beim Framing: Nachricht zu groß, leer oder nicht lesbar
     #[error("message too large: {len} bytes")]
@@ -45,6 +46,15 @@ pub enum TransportError {
 
     #[error("peer sent error {code:?}: {message}")]
     PeerError { code: ErrorCode, message: String },
+}
+
+impl From<std::io::Error> for TransportError {
+    fn from(source: std::io::Error) -> Self {
+        match source.kind() {
+            ErrorKind::WouldBlock | ErrorKind::TimedOut => TransportError::Timeout,
+            _ => TransportError::Io { source },
+        }
+    }
 }
 
 pub type Result<T> = std::result::Result<T, TransportError>;
