@@ -1,5 +1,4 @@
 use crate::TransferEvent;
-use std::fs;
 use std::fs::File;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -7,8 +6,9 @@ use std::sync::mpsc::Sender;
 
 use anyhow::{Context, bail};
 use pigeonrs_core::file_writer::*;
+use pigeonrs_core::finish::complete_transfer;
 use pigeonrs_core::{CoreError, Manifest, Offer, ReceiverAction, ReceiverMachine, ReceiverState};
-use pigeonrs_protocol::{ErrorCode, RejectReason};
+use pigeonrs_protocol::RejectReason;
 use pigeonrs_transport::{hello_as_receiver, read_message, send_error, write_message};
 
 /// ablauf beim empfänger: hello → offer checken → accept oder reject → chunks checken und schreiben → done
@@ -36,8 +36,6 @@ pub fn receive_file(
 
     // Datei wird vor dem Accept angelegt und nicht erst beim ersten chunk
     // Bei Datei mit gleichem Namen -> direkt ein Reject
-    let path = target_dir.join(&file_name);
-    let part = part_path(target_dir, &file_name);
     let file = match open_part_file(target_dir, &file_name, manifest.file_size) {
         Ok(file) => file,
         Err(CoreError::AlreadyExists { path }) => {
@@ -60,17 +58,19 @@ pub fn receive_file(
         stream,
         &mut machine,
         file,
-        target_dir,
-        &file_name,
         &manifest,
         events,
         have_chunk_count,
     )?;
 
-    // alles da und geprüft -> .part bekommt den richtigen Namen
-    fs::rename(&part, &path)?;
+    let (path, done_msg) = match complete_transfer(&mut machine, target_dir) {
+        Ok(ok) => ok,
+        Err(e) => {
+            send_error(stream, e.error_code(), e.to_string());
+            return Err(e.into());
+        }
+    };
 
-    let done_msg = machine.finish().context("Done nicht möglich")?;
     write_message(stream, &done_msg)?;
     let _ = events.send(TransferEvent::Finished);
 
@@ -84,8 +84,6 @@ fn receive_chunks(
     stream: &mut (impl Read + Write),
     machine: &mut ReceiverMachine,
     mut file: File,
-    target_dir: &Path,
-    file_name: &str,
     manifest: &Manifest,
     events: &Sender<TransferEvent>,
     mut done_chunks: usize,
@@ -109,12 +107,6 @@ fn receive_chunks(
                 bail!("Fehler beim Empfangen: {e}");
             }
         }
-    }
-    drop(file);
-
-    if verify_manifest(target_dir, file_name, manifest).is_err() {
-        send_error(stream, ErrorCode::HashMismatch, "file hash is incorrect");
-        bail!("File Hash falsch");
     }
     Ok(())
 }
