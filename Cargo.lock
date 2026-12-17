@@ -444,10 +444,9 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "clap",
- "gethostname",
- "pigeonrs-core",
  "pigeonrs-discovery",
  "pigeonrs-protocol",
+ "pigeonrs-transfer",
  "pigeonrs-transport",
 ]
 
@@ -477,6 +476,7 @@ dependencies = [
  "pigeonrs-core",
  "pigeonrs-discovery",
  "pigeonrs-protocol",
+ "pigeonrs-transfer",
  "pigeonrs-transport",
 ]
 
@@ -488,6 +488,17 @@ dependencies = [
  "serde",
  "serde_bytes",
  "thiserror",
+]
+
+[[package]]
+name = "pigeonrs-transfer"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "gethostname",
+ "pigeonrs-core",
+ "pigeonrs-protocol",
+ "pigeonrs-transport",
 ]
 
 [[package]]

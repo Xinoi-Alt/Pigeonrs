@@ -1,5 +1,4 @@
-use crate::subcommands::receive::receive_file;
-use crate::subcommands::send::send_file;
+use crate::{receive_file, send_file};
 use pigeonrs_core::hashing::{compute_manifest_hash, hash_chunk, hash_reader};
 use pigeonrs_core::{Bitmap, Offer};
 use pigeonrs_protocol::{CHUNK_SIZE, ErrorCode, Message};
