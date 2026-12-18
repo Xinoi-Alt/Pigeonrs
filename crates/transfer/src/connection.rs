@@ -1,0 +1,43 @@
+use std::io;
+use std::net::{Ipv4Addr, SocketAddr, TcpStream};
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::Sender;
+
+use anyhow::Context;
+use pigeonrs_transport::{Event, FrameStream, serve};
+
+use crate::{TransferEvent, receive_file, send_file};
+
+/// verbindet sich mit dem Empfänger und schickt die Datei
+pub fn send_to(
+    addr: SocketAddr,
+    path: &Path,
+    device_name: &str,
+    events: &Sender<TransferEvent>,
+) -> anyhow::Result<()> {
+    let stream =
+        TcpStream::connect(addr).with_context(|| format!("failed to connect to {addr}"))?;
+    let mut stream = FrameStream::new(stream);
+    send_file(&mut stream, path, device_name, events)
+}
+
+/// lauscht dauerhaft auf `port` und empfängt jede Verbindung in einem eigenen Thread
+pub fn listen(
+    port: u16,
+    target_dir: PathBuf,
+    device_name: String,
+    transfer_events: Sender<TransferEvent>,
+    connection_events: Sender<Event>,
+) -> anyhow::Result<()> {
+    serve(
+        (Ipv4Addr::UNSPECIFIED, port),
+        move |_id, stream, _events| {
+            let mut stream = FrameStream::new(stream);
+            receive_file(&mut stream, &target_dir, &device_name, &transfer_events)
+                .map_err(|e| io::Error::other(format!("{e:#}")))?;
+            Ok(())
+        },
+        connection_events,
+    )?;
+    Ok(())
+}
