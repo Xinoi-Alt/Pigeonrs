@@ -48,7 +48,13 @@ pub fn receive_file(
     };
 
     // Get Bitmap
-    let have = valid_chunks(target_dir, &file_name, &manifest)?;
+    let have = match valid_chunks(target_dir, &file_name, &manifest) {
+        Ok(bitmap) => bitmap,
+        Err(e) => {
+            send_error(stream, e.error_code(), e.to_string());
+            return Err(e.into());
+        }
+    };
     let have_chunk_count = have.count_have();
 
     let accept_msg = machine.accept(have).context("Accept nicht möglich")?;
