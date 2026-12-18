@@ -2,10 +2,10 @@ use std::io::Write;
 use std::sync::mpsc;
 use std::thread;
 
-use pigeonrs_transport::Event;
+use pigeonrs_transport::Event as ConnectionEvent;
 
 use crate::ReceiveArgs;
-use pigeonrs_transfer::{TransferEvent, device_name, listen};
+use pigeonrs_transfer::{Event, device_name, listen};
 
 /// `pigeonrs receive`: lauscht dauerhaft und nimmt jede verbindung in einem eigenen thread an
 pub fn receive(args: &ReceiveArgs) -> anyhow::Result<()> {
@@ -37,28 +37,44 @@ pub fn receive(args: &ReceiveArgs) -> anyhow::Result<()> {
 }
 
 /// gibt die events von serve aus, die unwichtigen werden ignoriert
-fn print_event(event: Event) {
+fn print_event(event: ConnectionEvent) {
     match event {
-        Event::Connected { id, peer } => println!("[{id}] Verbindung von {peer}"),
-        Event::Disconnected {
+        ConnectionEvent::Connected { id, peer } => println!("[{id}] Verbindung von {peer}"),
+        ConnectionEvent::Disconnected {
             id,
             error: Some(error),
         } => eprintln!("[{id}] Abgebrochen: {error}"),
-        Event::AcceptFailed { error } => eprintln!("Verbindung annehmen fehlgeschlagen: {error}"),
-        Event::Disconnected { error: None, .. } | Event::Received { .. } => {}
+        ConnectionEvent::AcceptFailed { error } => {
+            eprintln!("Verbindung annehmen fehlgeschlagen: {error}")
+        }
+        ConnectionEvent::Disconnected { error: None, .. } | ConnectionEvent::Received { .. } => {}
     }
 }
 
-fn print_transfer_event(event: TransferEvent) {
+fn print_transfer_event(event: Event) {
     match event {
-        TransferEvent::Connected { peer } => println!("Verbunden mit {peer}"),
-        TransferEvent::Progress {
+        Event::Connected { id, peer } => println!("[{id}] Verbunden mit {peer}"),
+        Event::Progress {
             done_chunks,
             total_chunks,
+            ..
         } => {
             print!("\r{done_chunks}/{total_chunks} Chunks");
             let _ = std::io::stdout().flush();
         }
-        TransferEvent::Finished => println!("\nFertig!"),
+        Event::Incoming {
+            id,
+            file_name,
+            file_size,
+        } => {
+            println!("[{id}] Datei {file_name} ({file_size} Bytes)")
+        }
+        Event::Finished { id } => {
+            println!("\n[{id}] Fertig!")
+        }
+        Event::Rejected { id, reason } => {
+            println!("\n[{id}] Abgelehnt: {reason:?}")
+        }
+        _ => {}
     }
 }

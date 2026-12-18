@@ -4,7 +4,7 @@ use std::net::SocketAddr;
 use crate::SendArgs;
 use anyhow::bail;
 
-use pigeonrs_transfer::{TransferEvent, device_name, send_to};
+use pigeonrs_transfer::{Event, device_name, send_to};
 
 /// `pigeonrs send <datei> --ip <ip>`: verbindet sich mit dem empfänger und schickt die datei rüber
 pub fn send(args: &SendArgs) -> anyhow::Result<()> {
@@ -17,19 +17,22 @@ pub fn send(args: &SendArgs) -> anyhow::Result<()> {
     let printer = std::thread::spawn(move || {
         for event in rx {
             match event {
-                TransferEvent::Connected { peer } => println!("Verbunden mit {peer}!"),
-                TransferEvent::Progress {
+                Event::Connected { peer, .. } => println!("Verbunden mit {peer}!"),
+                Event::Progress {
                     done_chunks,
                     total_chunks,
+                    ..
                 } => {
                     print!("\r{done_chunks}/{total_chunks} Chunks");
                     let _ = std::io::stdout().flush();
                 }
-                TransferEvent::Finished => println!(),
+                Event::Finished { .. } => println!("\nFertig Übertragen"),
+                Event::Rejected { reason, .. } => println!("\nAbgelehnt: {reason:?}"),
+                _ => {}
             }
         }
     });
-    let result = send_to(addr, &args.file, &device_name(), &tx);
+    let result = send_to(addr, &args.file, &device_name(), 0, &tx);
     drop(tx);
     let _ = printer.join();
     if result.is_err() {
@@ -37,6 +40,5 @@ pub fn send(args: &SendArgs) -> anyhow::Result<()> {
     }
     result?;
 
-    println!("Fertig: {} wurde übertragen", args.file.display());
     Ok(())
 }

@@ -25,7 +25,14 @@ fn temp_dir(name: &str) -> PathBuf {
     dir
 }
 
-fn spawn_receiver(dir: PathBuf) -> (SocketAddr, JoinHandle<anyhow::Result<PathBuf>>) {
+// Antwort, die schon auf "annehmen" steht.
+fn accept_all() -> mpsc::Receiver<bool> {
+    let (decide, decision) = mpsc::channel();
+    decide.send(true).unwrap();
+    decision
+}
+
+fn spawn_receiver(dir: PathBuf) -> (SocketAddr, JoinHandle<anyhow::Result<()>>) {
     // port 0: das betriebssystem sucht einen freien port, so stören sich parallele tests nicht
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap();
@@ -35,7 +42,7 @@ fn spawn_receiver(dir: PathBuf) -> (SocketAddr, JoinHandle<anyhow::Result<PathBu
         let (stream, _) = listener.accept().unwrap();
         stream.set_read_timeout(Some(TIMEOUT)).unwrap();
         let mut stream = FrameStream::new(stream);
-        receive_file(&mut stream, &dir, "Empfänger PC", &events)
+        receive_file(&mut stream, &dir, "Empfänger PC", 0, &events, &accept_all())
     });
     (addr, handle)
 }
@@ -46,7 +53,7 @@ fn spawn_sender(addr: SocketAddr, source: PathBuf) -> JoinHandle<anyhow::Result<
         let stream = TcpStream::connect(addr).unwrap();
         stream.set_read_timeout(Some(TIMEOUT)).unwrap();
         let mut stream = FrameStream::new(stream);
-        send_file(&mut stream, &source, "Sender PC", &events)
+        send_file(&mut stream, &source, "Sender PC", 0, &events)
     })
 }
 
@@ -56,7 +63,7 @@ fn transfer(
     name: &str,
     file_name: &str,
     data: &[u8],
-) -> (anyhow::Result<()>, anyhow::Result<PathBuf>, PathBuf) {
+) -> (anyhow::Result<()>, anyhow::Result<()>, PathBuf) {
     let send_dir = temp_dir(&format!("{name}_send"));
     let recv_dir = temp_dir(&format!("{name}_recv"));
     let source = send_dir.join(file_name);
@@ -77,7 +84,7 @@ fn file_with_several_chunks_arrives_unchanged() {
     let (sent, received, dir) = transfer("chunks", "daten.bin", &data);
 
     sent.unwrap();
-    assert_eq!(received.unwrap(), dir.join("daten.bin"));
+    received.unwrap();
     assert_eq!(fs::read(dir.join("daten.bin")).unwrap(), data);
 }
 
@@ -106,13 +113,14 @@ fn existing_file_is_rejected() {
     let sent = sender.join().unwrap();
     let received = receiver.join().unwrap();
 
-    assert!(sent.unwrap_err().to_string().contains("FileExists"));
-    assert!(received.is_err());
+    // Abgelehnt ist kein Fehler, beide Seiten enden normal.
+    sent.unwrap();
+    received.unwrap();
     // die alte datei muss unverändert bleiben
     assert_eq!(fs::read(recv_dir.join("da.txt")).unwrap(), b"alt");
 }
 
-fn fake_sender(recv_dir: &Path) -> (FrameStream<TcpStream>, JoinHandle<anyhow::Result<PathBuf>>) {
+fn fake_sender(recv_dir: &Path) -> (FrameStream<TcpStream>, JoinHandle<anyhow::Result<()>>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap();
     let target = recv_dir.to_path_buf();
@@ -121,7 +129,14 @@ fn fake_sender(recv_dir: &Path) -> (FrameStream<TcpStream>, JoinHandle<anyhow::R
         let (stream, _) = listener.accept().unwrap();
         stream.set_read_timeout(Some(TIMEOUT)).unwrap();
         let mut stream = FrameStream::new(stream);
-        receive_file(&mut stream, &target, "Empfänger PC", &events)
+        receive_file(
+            &mut stream,
+            &target,
+            "Empfänger PC",
+            0,
+            &events,
+            &accept_all(),
+        )
     });
 
     let stream = TcpStream::connect(addr).unwrap();

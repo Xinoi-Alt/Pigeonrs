@@ -1,5 +1,6 @@
 //! Verbindung zwischen Oberfläche und Übertragung.
 //! CLI und App schicken Aufträge, die Engine meldet, was passiert.
+use pigeonrs_protocol::RejectReason;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 
@@ -43,6 +44,7 @@ pub enum Event {
     },
     Rejected {
         id: TransferId,
+        reason: RejectReason,
     },
     Failed {
         id: TransferId,
