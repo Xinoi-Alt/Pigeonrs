@@ -34,3 +34,72 @@ pub fn read_source_chunk<R: Read + Seek>(
     }
     Ok(data)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::hashing::hash_reader;
+    use pigeonrs_protocol::MIN_CHUNK_SIZE;
+    use std::io::Cursor;
+
+    /// drei chunks, der letzte ist kürzer
+    fn data() -> Vec<u8> {
+        (0..MIN_CHUNK_SIZE * 2 + 10).map(|i| i as u8).collect()
+    }
+
+    fn manifest() -> Manifest {
+        hash_reader(data().as_slice(), MIN_CHUNK_SIZE).unwrap()
+    }
+
+    #[test]
+    fn unveraenderte_datei_gibt_die_richtigen_chunks() {
+        let manifest = manifest();
+        let mut file = Cursor::new(data());
+        let size = MIN_CHUNK_SIZE as usize;
+
+        // absichtlich rückwärts, wie bei einem nack
+        let last = read_source_chunk(&mut file, &manifest, 2).unwrap();
+        assert_eq!(last, data()[size * 2..]);
+        let first = read_source_chunk(&mut file, &manifest, 0).unwrap();
+        assert_eq!(first, data()[..size]);
+    }
+
+    #[test]
+    fn geaenderter_inhalt_gibt_source_changed() {
+        let manifest = manifest();
+        let mut changed = data();
+        changed[MIN_CHUNK_SIZE as usize + 5] ^= 0xff;
+        let mut file = Cursor::new(changed);
+
+        // chunk 0 ist noch gleich, chunk 1 nicht mehr
+        assert!(read_source_chunk(&mut file, &manifest, 0).is_ok());
+        assert!(matches!(
+            read_source_chunk(&mut file, &manifest, 1),
+            Err(CoreError::SourceChanged)
+        ));
+    }
+
+    #[test]
+    fn kuerzere_datei_gibt_source_changed() {
+        let manifest = manifest();
+        let mut short = data();
+        short.truncate(MIN_CHUNK_SIZE as usize * 2);
+        let mut file = Cursor::new(short);
+
+        assert!(matches!(
+            read_source_chunk(&mut file, &manifest, 2),
+            Err(CoreError::SourceChanged)
+        ));
+    }
+
+    #[test]
+    fn unbekannter_index_ist_ein_fehler() {
+        let manifest = manifest();
+        let mut file = Cursor::new(data());
+
+        assert!(matches!(
+            read_source_chunk(&mut file, &manifest, 3),
+            Err(CoreError::ChunkIndexOutOfRange { index: 3, count: 3 })
+        ));
+    }
+}
