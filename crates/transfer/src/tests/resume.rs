@@ -53,3 +53,66 @@ fn resume_after_cut_in_second_chunk() {
     assert_eq!(resumed_attempt(&source, &rec_dir), 2);
     assert_arrived(&rec_dir, &data);
 }
+
+/// abbruch schon im hello: es kam noch kein offer an, also gibt es auch keine part datei
+#[test]
+fn resume_after_cut_in_hello() {
+    let (source, rec_dir, data) = resume_setup("resume_hello");
+
+    interrupted_attempt(&source, &rec_dir, 10);
+    assert!(!rec_dir.join(format!("{RESUME_FILE}.part")).exists());
+    assert_eq!(resumed_attempt(&source, &rec_dir), 3);
+    assert_arrived(&rec_dir, &data);
+}
+
+/// abbruch direkt nach dem offer: part datei ist angelegt, aber noch kein chunk drin
+#[test]
+fn resume_after_cut_after_offer() {
+    let (source, rec_dir, data) = resume_setup("resume_offer");
+
+    interrupted_attempt(&source, &rec_dir, 1_000);
+    assert!(rec_dir.join(format!("{RESUME_FILE}.part")).exists());
+    assert_eq!(resumed_attempt(&source, &rec_dir), 3);
+    assert_arrived(&rec_dir, &data);
+}
+
+/// abbruch im letzten chunk: nur der letzte chunk wird nochmal geschickt
+#[test]
+fn resume_after_cut_in_last_chunk() {
+    let (source, rec_dir, data) = resume_setup("resume_ende");
+
+    interrupted_attempt(&source, &rec_dir, 2_200_000);
+    assert_eq!(resumed_attempt(&source, &rec_dir), 1);
+    assert_arrived(&rec_dir, &data);
+}
+
+/// zweimal hintereinander abgebrochen: jeder versuch macht da weiter, wo der letzte aufgehört hat
+#[test]
+fn resume_after_two_cuts_in_a_row() {
+    let (source, rec_dir, data) = resume_setup("resume_zweimal");
+
+    // erster versuch: chunk 0 kommt an
+    interrupted_attempt(&source, &rec_dir, 1_500_000);
+    // zweiter versuch: hello, offer und chunk 1 kommen an, chunk 2 nicht mehr
+    interrupted_attempt(&source, &rec_dir, 1_200_000);
+    assert_eq!(resumed_attempt(&source, &rec_dir), 1);
+    assert_arrived(&rec_dir, &data);
+}
+
+/// quelldatei zwischen zwei versuchen geändert: der geänderte chunk wird neu geschickt,
+/// die unveränderten aus der part datei bleiben
+#[test]
+fn resume_after_source_changed_between_attempts() {
+    let (source, rec_dir, mut data) = resume_setup("resume_geaendert");
+
+    // chunk 0 und 1 kommen an
+    interrupted_attempt(&source, &rec_dir, 2_200_000);
+
+    // jetzt ändert sich ein byte in chunk 0
+    data[10] ^= 0xff;
+    fs::write(&source, &data).unwrap();
+
+    // chunk 0 ist in der part datei jetzt falsch, chunk 2 fehlt noch
+    assert_eq!(resumed_attempt(&source, &rec_dir), 2);
+    assert_arrived(&rec_dir, &data);
+}
