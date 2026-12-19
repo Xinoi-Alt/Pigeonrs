@@ -1,16 +1,14 @@
 use crate::TransferEvent;
-use std::fs;
 use std::fs::File;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;
 
 use anyhow::{Context, bail};
-use pigeonrs_core::file_writer::{create_part_file, part_path, verify_manifest, write_chunk};
-use pigeonrs_core::{
-    Bitmap, CoreError, Manifest, Offer, ReceiverAction, ReceiverMachine, ReceiverState,
-};
-use pigeonrs_protocol::{ErrorCode, RejectReason};
+use pigeonrs_core::file_writer::*;
+use pigeonrs_core::finish::complete_transfer;
+use pigeonrs_core::{CoreError, Manifest, Offer, ReceiverAction, ReceiverMachine, ReceiverState};
+use pigeonrs_protocol::RejectReason;
 use pigeonrs_transport::{hello_as_receiver, read_message, send_error, write_message};
 
 /// ablauf beim empfänger: hello → offer checken → accept oder reject → chunks checken und schreiben → done
@@ -38,9 +36,7 @@ pub fn receive_file(
 
     // Datei wird vor dem Accept angelegt und nicht erst beim ersten chunk
     // Bei Datei mit gleichem Namen -> direkt ein Reject
-    let path = target_dir.join(&file_name);
-    let part = part_path(target_dir, &file_name);
-    let file = match create_part_file(target_dir, &file_name, manifest.file_size) {
+    let file = match open_part_file(target_dir, &file_name, manifest.file_size) {
         Ok(file) => file,
         Err(CoreError::AlreadyExists { path }) => {
             if let Some(reject_msg) = machine.reject(RejectReason::FileExists) {
@@ -51,38 +47,39 @@ pub fn receive_file(
         Err(e) => return Err(e.into()),
     };
 
-    // resume gibt's noch nicht, also bitmap komplett 0 = wir wollen alle chunks
-    let accept_msg = machine
-        .accept(Bitmap::new(manifest.chunk_count()))
-        .context("Accept nicht möglich")?;
+    // Get Bitmap
+    let have = match valid_chunks(target_dir, &file_name, &manifest) {
+        Ok(bitmap) => bitmap,
+        Err(e) => {
+            send_error(stream, e.error_code(), e.to_string());
+            return Err(e.into());
+        }
+    };
+    let have_chunk_count = have.count_have();
+
+    let accept_msg = machine.accept(have).context("Accept nicht möglich")?;
 
     // ab hier gehört file diesen thread: bei Fehler löschen
     // store result from Thread
-    let result = write_message(stream, &accept_msg)
-        .map_err(anyhow::Error::from)
-        .and_then(|()| {
-            // wenn write_message Ok dann:
-            receive_chunks(
-                stream,
-                &mut machine,
-                file,
-                target_dir,
-                &file_name,
-                &manifest,
-                events,
-            )
-        });
+    write_message(stream, &accept_msg)?;
+    receive_chunks(
+        stream,
+        &mut machine,
+        file,
+        &manifest,
+        events,
+        have_chunk_count,
+    )?;
 
-    // check if Thread terminated with error
-    if let Err(e) = result {
-        let _ = fs::remove_file(&part);
-        return Err(e);
-    }
+    // Transfer fertig
+    let (path, done_msg) = match complete_transfer(&mut machine, target_dir) {
+        Ok(ok) => ok,
+        Err(e) => {
+            send_error(stream, e.error_code(), e.to_string());
+            return Err(e.into());
+        }
+    };
 
-    // alles da und geprüft -> .part bekommt den richtigen Namen
-    fs::rename(&part, &path)?;
-
-    let done_msg = machine.finish().context("Done nicht möglich")?;
     write_message(stream, &done_msg)?;
     let _ = events.send(TransferEvent::Finished);
 
@@ -96,13 +93,10 @@ fn receive_chunks(
     stream: &mut (impl Read + Write),
     machine: &mut ReceiverMachine,
     mut file: File,
-    target_dir: &Path,
-    file_name: &str,
     manifest: &Manifest,
     events: &Sender<TransferEvent>,
+    mut done_chunks: usize,
 ) -> anyhow::Result<()> {
-    let mut done_chunks = 0;
-
     while machine.state() == ReceiverState::Receiving {
         let message = read_message(stream)?;
         match machine.handle(message) {
@@ -122,12 +116,6 @@ fn receive_chunks(
                 bail!("Fehler beim Empfangen: {e}");
             }
         }
-    }
-    drop(file);
-
-    if verify_manifest(target_dir, file_name, manifest).is_err() {
-        send_error(stream, ErrorCode::HashMismatch, "file hash is incorrect");
-        bail!("File Hash falsch");
     }
     Ok(())
 }

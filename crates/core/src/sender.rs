@@ -144,6 +144,10 @@ impl SenderMachine {
         }
     }
 
+    pub fn pending_chunks(&self) -> usize {
+        self.queue.len()
+    }
+
     /// ruft Netzwerkschicht bei Timeout oder Verbindungsabbruch auf
     pub fn abort(&mut self) {
         if self.state != SenderState::Finished && self.state != SenderState::Failed {
