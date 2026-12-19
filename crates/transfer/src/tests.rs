@@ -1,7 +1,7 @@
 use crate::{Command, EngineConfig, Event, receive_file, send_file, start};
 use pigeonrs_core::hashing::{compute_manifest_hash, hash_chunk, hash_reader};
 use pigeonrs_core::{Bitmap, Offer};
-use pigeonrs_protocol::{CHUNK_SIZE, ErrorCode, Message};
+use pigeonrs_protocol::{CHUNK_SIZE, ErrorCode, MIN_CHUNK_SIZE, Message};
 use pigeonrs_transport::test_proxy::TestProxy;
 use pigeonrs_transport::{
     FrameStream, hello_as_receiver, hello_as_sender, read_message, write_message,
@@ -201,7 +201,7 @@ fn broken_chunk_is_requested_three_times_then_transfer_fails() {
     // die halbe datei ist wieder weg
     assert!(receiver.join().unwrap().is_err());
     assert!(!recv_dir.join("kaputt.txt").exists());
-    assert!(!recv_dir.join("kaputt.txt.part").exists());
+    assert!(recv_dir.join("kaputt.txt.part").exists());
 }
 
 /// 2. empfänger: erst kaputter chunk → nack, dann der richtige → datei kommt an
@@ -308,7 +308,80 @@ fn proxy_cut_connection_makes_both_sides_fail() {
 
     assert!(sent.is_err());
     assert!(received.is_err());
-    assert!(!rec_dir.join("daten.bin").exists()); // aktuell wird die halbe Datei gelöscht
+    assert!(!rec_dir.join("daten.bin").exists());
+    assert!(rec_dir.join("daten.bin.part").exists()); // bleibt für Resume
+}
+
+/// accept meldet die schon vorhandenen chunks, der sender schickt nur den rest
+#[test]
+fn resume_accept_lists_valid_chunks_and_only_missing_ones_are_sent() {
+    let recv_dir = temp_dir("resume_accept_recv");
+    let data: Vec<u8> = (0..10_000u32).map(|i| (i % 251) as u8).collect(); // 3 chunks
+    let size = MIN_CHUNK_SIZE as usize;
+
+    // .part von einem abgebrochenen versuch: nur chunk 0 ist da, der rest sind nullen
+    let mut part = vec![0u8; data.len()];
+    part[..size].copy_from_slice(&data[..size]);
+    fs::write(recv_dir.join("resume.bin.part"), &part).unwrap();
+
+    let (mut stream, receiver) = fake_sender(&recv_dir);
+    let (offer, chunks) = offer_for("resume.bin", &data, MIN_CHUNK_SIZE);
+    write_message(&mut stream, &offer).unwrap();
+
+    let Message::Accept { have } = read_message(&mut stream).unwrap() else {
+        panic!("Accept erwartet");
+    };
+    let have = Bitmap::from_bytes(have, chunks.len()).unwrap();
+    assert!(have.get(0));
+    assert!(!have.get(1));
+    assert!(!have.get(2));
+
+    for index in have.missing() {
+        let chunk = Message::Chunk {
+            index: index as u32,
+            data: chunks[index].clone(),
+        };
+        write_message(&mut stream, &chunk).unwrap();
+    }
+    assert!(matches!(
+        read_message(&mut stream).unwrap(),
+        Message::Done { .. }
+    ));
+
+    receiver.join().unwrap().unwrap();
+    assert_eq!(fs::read(recv_dir.join("resume.bin")).unwrap(), data);
+    assert!(!recv_dir.join("resume.bin.part").exists());
+}
+
+/// .part ist schon komplett (nur das umbenennen fehlte): accept ohne lücken, sofort done
+#[test]
+fn complete_part_file_is_finished_without_any_chunks() {
+    let recv_dir = temp_dir("resume_complete_recv");
+    let data: Vec<u8> = (0..10_000u32).map(|i| (i % 251) as u8).collect(); // 3 chunks
+    fs::write(recv_dir.join("fertig.bin.part"), &data).unwrap();
+
+    let (mut stream, receiver) = fake_sender(&recv_dir);
+    let (offer, chunks) = offer_for("fertig.bin", &data, MIN_CHUNK_SIZE);
+    write_message(&mut stream, &offer).unwrap();
+
+    let Message::Accept { have } = read_message(&mut stream).unwrap() else {
+        panic!("Accept erwartet");
+    };
+    assert!(
+        Bitmap::from_bytes(have, chunks.len())
+            .unwrap()
+            .is_complete()
+    );
+
+    // der sender muss keinen chunk schicken, done kommt direkt
+    assert!(matches!(
+        read_message(&mut stream).unwrap(),
+        Message::Done { .. }
+    ));
+
+    receiver.join().unwrap().unwrap();
+    assert_eq!(fs::read(recv_dir.join("fertig.bin")).unwrap(), data);
+    assert!(!recv_dir.join("fertig.bin.part").exists());
 }
 
 /// Engine: empfangen starten, datei senden, annehmen → beide seiten melden finished.

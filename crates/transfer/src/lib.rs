@@ -6,8 +6,13 @@ pub use connection::{listen, send_to};
 pub use engine::{Command, EngineConfig, Event, TransferId, start};
 pub use receive::receive_file;
 pub use send::send_file;
+use std::time::Duration;
 
 use pigeonrs_protocol::MAX_DEVICE_NAME_LEN;
+
+pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+pub const IO_TIMEOUT: Duration = Duration::from_secs(30);
+pub const SENDER_READ_TIMEOUT: Duration = Duration::from_secs(300);
 
 // Name des Geräts für Hello
 // Env-Var geht nicht, da Shell Variable nicht an Programme weitergegeben wird.

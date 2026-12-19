@@ -42,7 +42,6 @@ pub fn send_file(
 
     let mut file = File::open(path)?;
     let total_chunks = manifest.chunk_count();
-    let mut sent = 0;
 
     // Sendermaschine die in jedem Zustand sagt was als nächstes passiert
     loop {
@@ -75,11 +74,9 @@ pub fn send_file(
                     },
                 )?;
 
-                sent += 1;
-
                 let _ = events.send(Event::Progress {
                     id,
-                    done_chunks: sent.min(total_chunks),
+                    done_chunks: total_chunks.saturating_sub(machine.pending_chunks()),
                     total_chunks,
                 });
             }
