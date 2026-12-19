@@ -1,4 +1,4 @@
-use crate::{receive_file, send_file};
+use crate::{TransferEvent, receive_file, send_file};
 use pigeonrs_core::hashing::{compute_manifest_hash, hash_chunk, hash_reader};
 use pigeonrs_core::{Bitmap, Offer};
 use pigeonrs_protocol::{CHUNK_SIZE, ErrorCode, MIN_CHUNK_SIZE, Message};
@@ -14,6 +14,8 @@ use std::sync::mpsc;
 use std::thread;
 use std::thread::JoinHandle;
 use std::time::Duration;
+
+mod resume;
 
 const TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -41,13 +43,25 @@ fn spawn_receiver(dir: PathBuf) -> (SocketAddr, JoinHandle<anyhow::Result<PathBu
 }
 
 fn spawn_sender(addr: SocketAddr, source: PathBuf) -> JoinHandle<anyhow::Result<()>> {
-    thread::spawn(move || {
-        let (events, _rx) = mpsc::channel();
+    spawn_sender_with_events(addr, source).0
+}
+
+/// wie spawn_sender, gibt aber auch die events vom sender zurück
+fn spawn_sender_with_events(
+    addr: SocketAddr,
+    source: PathBuf,
+) -> (
+    JoinHandle<anyhow::Result<()>>,
+    mpsc::Receiver<TransferEvent>,
+) {
+    let (events, rx) = mpsc::channel();
+    let handle = thread::spawn(move || {
         let stream = TcpStream::connect(addr).unwrap();
         stream.set_read_timeout(Some(TIMEOUT)).unwrap();
         let mut stream = FrameStream::new(stream);
         send_file(&mut stream, &source, "Sender PC", &events)
-    })
+    });
+    (handle, rx)
 }
 
 /// schickt `data` als datei `file_name` über localhost
