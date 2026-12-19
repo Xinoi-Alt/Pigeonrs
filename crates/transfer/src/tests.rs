@@ -1,4 +1,4 @@
-use crate::{receive_file, send_file};
+use crate::{Command, EngineConfig, Event, receive_file, send_file, start};
 use pigeonrs_core::hashing::{compute_manifest_hash, hash_chunk, hash_reader};
 use pigeonrs_core::{Bitmap, Offer};
 use pigeonrs_protocol::{CHUNK_SIZE, ErrorCode, Message};
@@ -309,4 +309,44 @@ fn proxy_cut_connection_makes_both_sides_fail() {
     assert!(sent.is_err());
     assert!(received.is_err());
     assert!(!rec_dir.join("daten.bin").exists()); // aktuell wird die halbe Datei gelöscht
+}
+
+/// Engine: empfangen starten, datei senden, annehmen → beide seiten melden finished.
+#[test]
+fn engine_sends_and_receives_file() {
+    let send_dir = temp_dir("engine_send");
+    let recv_dir = temp_dir("engine_recv");
+    let source = send_dir.join("engine.txt");
+    fs::write(&source, b"hallo engine").unwrap();
+
+    let (commands, events) = start(EngineConfig::new("Test PC".to_string()));
+    commands
+        .send(Command::Listen {
+            port: 0,
+            target_dir: recv_dir.clone(),
+        })
+        .unwrap();
+
+    // Port 0: das betriebssystem vergibt einen freien port, die engine meldet ihn.
+    let port = match events.recv_timeout(TIMEOUT).unwrap() {
+        Event::Listening { port } => port,
+        other => panic!("erwartet Listening, bekommen {other:?}"),
+    };
+    let addr = SocketAddr::from(([127, 0, 0, 1], port));
+    commands.send(Command::Send { path: source, addr }).unwrap();
+
+    // Eingehende datei annehmen, bis sender und empfänger finished melden.
+    let mut finished = 0;
+    while finished < 2 {
+        match events.recv_timeout(TIMEOUT).unwrap() {
+            Event::Incoming { id, .. } => commands.send(Command::Accept { id }).unwrap(),
+            Event::Finished { .. } => finished += 1,
+            Event::Failed { error, .. } => panic!("fehlgeschlagen: {error}"),
+            _ => {}
+        }
+    }
+    assert_eq!(
+        fs::read(recv_dir.join("engine.txt")).unwrap(),
+        b"hallo engine"
+    );
 }

@@ -4,6 +4,7 @@ use std::fs::File;
 use std::io::{Read, Write};
 use std::path::Path;
 use std::sync::mpsc::{Receiver, Sender};
+use std::time::Duration;
 
 use anyhow::{Context, bail};
 use pigeonrs_core::file_writer::{create_part_file, part_path, verify_manifest, write_chunk};
@@ -38,13 +39,15 @@ pub fn receive_file(
         manifest,
     } = machine.offer().context("kein Offer gespeichert")?.clone();
 
-    // Oberfläche fragen und auf Antwort warten. recv blockiert, bis die Antwort da ist.
+    // Oberfläche fragen und höchstens 30s auf Antwort warten, keine Antwort == Ablehnung.
     let _ = events.send(Event::Incoming {
         id,
         file_name: file_name.clone(),
         file_size: manifest.file_size,
     });
-    let accepted = decision.recv().unwrap_or(false);
+    let accepted = decision
+        .recv_timeout(Duration::from_secs(30))
+        .unwrap_or(false);
     if !accepted {
         if let Some(reject_msg) = machine.reject(RejectReason::Declined) {
             write_message(stream, &reject_msg)?;
