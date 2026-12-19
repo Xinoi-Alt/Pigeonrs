@@ -1,54 +1,34 @@
-use std::io::Write;
-use std::sync::mpsc;
-use std::thread;
-
-use pigeonrs_transport::Event as ConnectionEvent;
-
 use crate::ReceiveArgs;
-use pigeonrs_transfer::{Event, device_name, listen};
+use anyhow::bail;
+use pigeonrs_transfer::{Command, EngineConfig, Event, device_name, start};
+use std::io::Write;
 
 /// `pigeonrs receive`: lauscht dauerhaft und nimmt jede verbindung in einem eigenen thread an
 pub fn receive(args: &ReceiveArgs) -> anyhow::Result<()> {
-    let dir = args.dir.clone();
-    let name = device_name();
-    println!(
-        "Warte auf Port {} … Dateien landen in {}",
-        args.port,
-        dir.display()
-    );
+    // Engine starten und den Auftrag zum Empfang schicken.
+    let (commands, events) = start(EngineConfig::new(device_name()));
+    commands.send(Command::Listen {
+        port: args.port,
+        target_dir: args.dir.clone(),
+    })?;
 
-    // serve meldet über den channel was passiert, das geben wir in einem eigenen thread aus
-    let (events_tx, events_rx) = mpsc::channel();
-    thread::spawn(move || {
-        for event in events_rx {
-            print_event(event);
+    // Auf Events reagieren und jedes Event ausgeben.
+    for event in events {
+        match event {
+            Event::Listening { port } => println!(
+                "Warte auf Port {port} ... Dateien landen in {}",
+                args.dir.display()
+            ),
+            Event::ListenFailed { error } => {
+                bail!("failed to listen on port {}: {error}", args.port)
+            }
+            // CLI fragt noch nicht nach, darum jede eingehende Datei annehmen.
+            Event::Incoming { id, .. } => commands.send(Command::Accept { id })?,
+            _ => {}
         }
-    });
-    let (transfer_tx, transfer_rx) = mpsc::channel();
-    thread::spawn(move || {
-        for event in transfer_rx {
-            print_transfer_event(event);
-        }
-    });
-
-    listen(args.port, dir, name, transfer_tx, events_tx)?;
-
-    Ok(())
-}
-
-/// gibt die events von serve aus, die unwichtigen werden ignoriert
-fn print_event(event: ConnectionEvent) {
-    match event {
-        ConnectionEvent::Connected { id, peer } => println!("[{id}] Verbindung von {peer}"),
-        ConnectionEvent::Disconnected {
-            id,
-            error: Some(error),
-        } => eprintln!("[{id}] Abgebrochen: {error}"),
-        ConnectionEvent::AcceptFailed { error } => {
-            eprintln!("Verbindung annehmen fehlgeschlagen: {error}")
-        }
-        ConnectionEvent::Disconnected { error: None, .. } | ConnectionEvent::Received { .. } => {}
+        print_transfer_event(event);
     }
+    Ok(())
 }
 
 fn print_transfer_event(event: Event) {
@@ -75,6 +55,7 @@ fn print_transfer_event(event: Event) {
         Event::Rejected { id, reason } => {
             println!("\n[{id}] Abgelehnt: {reason:?}")
         }
+        Event::Failed { id, error } => eprintln!("\n[{id}] Fehlgeschlagen: {error}"),
         _ => {}
     }
 }

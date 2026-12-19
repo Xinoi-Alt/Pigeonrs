@@ -4,7 +4,7 @@ use std::net::SocketAddr;
 use crate::SendArgs;
 use anyhow::bail;
 
-use pigeonrs_transfer::{Event, device_name, send_to};
+use pigeonrs_transfer::{Command, EngineConfig, Event, device_name, start};
 
 /// `pigeonrs send <datei> --ip <ip>`: verbindet sich mit dem empfänger und schickt die datei rüber
 pub fn send(args: &SendArgs) -> anyhow::Result<()> {
@@ -13,32 +13,41 @@ pub fn send(args: &SendArgs) -> anyhow::Result<()> {
     };
     let addr = SocketAddr::new(ip, args.port);
 
-    let (tx, rx) = std::sync::mpsc::channel();
-    let printer = std::thread::spawn(move || {
-        for event in rx {
-            match event {
-                Event::Connected { peer, .. } => println!("Verbunden mit {peer}!"),
-                Event::Progress {
-                    done_chunks,
-                    total_chunks,
-                    ..
-                } => {
-                    print!("\r{done_chunks}/{total_chunks} Chunks");
-                    let _ = std::io::stdout().flush();
-                }
-                Event::Finished { .. } => println!("\nFertig Übertragen"),
-                Event::Rejected { reason, .. } => println!("\nAbgelehnt: {reason:?}"),
-                _ => {}
-            }
-        }
-    });
-    let result = send_to(addr, &args.file, &device_name(), 0, &tx);
-    drop(tx);
-    let _ = printer.join();
-    if result.is_err() {
-        eprintln!();
-    }
-    result?;
+    // Engine starten und den Auftrag zum Senden schicken.
+    let (commands, events) = start(EngineConfig::new(device_name()));
+    commands.send(Command::Send {
+        path: args.file.clone(),
+        addr,
+    })?;
 
-    Ok(())
+    // Events ausgeben, bis die Übertragung fertig, abgelehnt oder fehlgeschlagen ist.
+    for event in events {
+        match event {
+            Event::Connected { peer, .. } => println!("Verbunden mit {peer}!"),
+            Event::Progress {
+                done_chunks,
+                total_chunks,
+                ..
+            } => {
+                // Cursor an den Zeilenanfang, alten Stand überschreiben.
+                print!("\r{done_chunks}/{total_chunks} Chunks");
+                // Puffer sofort ausgeben, Fehler dabei ignorieren.
+                let _ = std::io::stdout().flush();
+            }
+            Event::Finished { .. } => {
+                println!("\nFertig Übertragen");
+                return Ok(());
+            }
+            Event::Rejected { reason, .. } => {
+                println!("\nAbgelehnt: {reason:?}");
+                return Ok(());
+            }
+            Event::Failed { error, .. } => {
+                eprintln!();
+                bail!("{error}");
+            }
+            _ => {}
+        }
+    }
+    bail!("engine stopped unexpectedly")
 }
