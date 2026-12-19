@@ -1,6 +1,7 @@
 //! Verbindung zwischen Oberfläche und Übertragung.
 //! CLI und App schicken Aufträge, die Engine meldet, was passiert.
-use crate::{receive_file, send_to};
+use crate::{IO_TIMEOUT, receive_file, send_to};
+use pigeonrs_discovery::{Announce, DISCOVERY_PORT, announce_loop};
 use pigeonrs_protocol::RejectReason;
 use pigeonrs_transport::{FrameStream, serve_listener};
 use std::collections::HashMap;
@@ -148,18 +149,22 @@ fn start_listen(
         }
     };
 
-    // Melden, auf welchem Port wir warten, erst dann darf die App "Bereit" anzeigen.
-    match listener.local_addr() {
-        Ok(addr) => {
-            let _ = events.send(Event::Listening { port: addr.port() });
-        }
+    // Tatsächlichen Port holen, bei Fehler melden und aufhören.
+    let actual_port = match listener.local_addr() {
+        Ok(addr) => addr.port(),
         Err(e) => {
             let _ = events.send(Event::ListenFailed {
                 error: e.to_string(),
             });
             return;
         }
-    }
+    };
+    let _ = events.send(Event::Listening { port: actual_port });
+    let announce = Announce::new(config.device_name.clone(), actual_port, None);
+    // Announce in eigenem Thread, weil announce_loop endlos sendet.
+    thread::spawn(move || {
+        let _ = announce_loop(&announce, DISCOVERY_PORT);
+    });
 
     let device_name = config.device_name.clone();
     let events = events.clone();
@@ -187,6 +192,10 @@ fn receive_one(
     events: &Sender<Event>,
     pending: &Pending,
 ) {
+    // Hängende Verbindung nach IO_TIMEOUT abbrechen.
+    let _ = stream.set_read_timeout(Some(IO_TIMEOUT));
+    let _ = stream.set_write_timeout(Some(IO_TIMEOUT));
+
     // Eigene ID holen und den Sender für die Antwort unter dieser ID in die Tabelle legen.
     let id = next_id();
     let (decide, decision) = mpsc::channel();
