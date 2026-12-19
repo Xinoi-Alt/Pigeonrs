@@ -1,9 +1,10 @@
-use std::io;
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;
+use std::{io, thread};
 
 use anyhow::Context;
+use pigeonrs_discovery::{Announce, DISCOVERY_PORT, announce_loop};
 use pigeonrs_transport::{Event, FrameStream, serve};
 
 use crate::{
@@ -33,6 +34,13 @@ pub fn listen(
     transfer_events: Sender<TransferEvent>,
     connection_events: Sender<Event>,
 ) -> anyhow::Result<()> {
+    let announce = Announce::new(device_name.clone(), port, None);
+    thread::spawn(move || {
+        if let Err(e) = announce_loop(&announce, DISCOVERY_PORT) {
+            eprint!("Announce fehlgeschlafen {e}");
+        }
+    });
+
     serve(
         (Ipv4Addr::UNSPECIFIED, port),
         move |_id, stream, _events| {

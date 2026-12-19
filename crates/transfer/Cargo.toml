@@ -9,3 +9,4 @@ pigeonrs-core = { path = "../core" }
 pigeonrs-transport = { path = "../transport" }
 anyhow.workspace = true
 gethostname = "1.1.0"
+pigeonrs-discovery = { path = "../discovery" }
