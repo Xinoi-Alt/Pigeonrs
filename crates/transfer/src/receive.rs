@@ -37,6 +37,15 @@ pub fn receive_file(
         manifest,
     } = machine.offer().context("kein Offer gespeichert")?.clone();
 
+    // Datei gibt es schon: nicht erst fragen, sondern direkt ablehnen.
+    if target_dir.join(&file_name).exists() {
+        if let Some(reject_msg) = machine.reject(RejectReason::FileExists) {
+            write_message(stream, &reject_msg)?;
+        }
+        let _ = events.send(Event::Rejected { id, reason: RejectReason::FileExists });
+        return Ok(());
+    }
+
     // Oberfläche fragen und höchstens 30s auf Antwort warten, keine Antwort == Ablehnung.
     let _ = events.send(Event::Incoming {
         id,
