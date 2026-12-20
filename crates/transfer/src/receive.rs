@@ -7,6 +7,7 @@ use std::sync::mpsc::Sender;
 use anyhow::{Context, bail};
 use pigeonrs_core::file_writer::*;
 use pigeonrs_core::finish::complete_transfer;
+use pigeonrs_core::manifest_cache::save_manifest_cache;
 use pigeonrs_core::{CoreError, Manifest, Offer, ReceiverAction, ReceiverMachine, ReceiverState};
 use pigeonrs_protocol::RejectReason;
 use pigeonrs_transport::{hello_as_receiver, read_message, send_error, write_message};
@@ -29,10 +30,11 @@ pub fn receive_file(
         send_error(stream, e.error_code(), e.to_string());
         bail!("ungültiges Offer: {e}");
     }
+    let offer = machine.offer().context("kein Offer gespeichert")?.clone();
     let Offer {
         file_name,
         manifest,
-    } = machine.offer().context("kein Offer gespeichert")?.clone();
+    } = offer.clone();
 
     // Datei wird vor dem Accept angelegt und nicht erst beim ersten chunk
     // Bei Datei mit gleichem Namen -> direkt ein Reject
@@ -55,6 +57,7 @@ pub fn receive_file(
             return Err(e.into());
         }
     };
+    let _ = save_manifest_cache(target_dir, &offer);
     let have_chunk_count = have.count_have();
 
     let accept_msg = machine.accept(have).context("Accept nicht möglich")?;

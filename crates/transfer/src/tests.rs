@@ -295,6 +295,7 @@ fn proxy_cut_connection_makes_both_sides_fail() {
     assert!(received.is_err());
     assert!(!rec_dir.join("daten.bin").exists());
     assert!(rec_dir.join("daten.bin.part").exists()); // bleibt für Resume
+    assert!(rec_dir.join("daten.bin.pigeonrs").exists());
 }
 
 /// accept meldet die schon vorhandenen chunks, der sender schickt nur den rest
