@@ -3,7 +3,7 @@
 use crate::{IO_TIMEOUT, receive_file, send_to};
 use pigeonrs_discovery::{Announce, DISCOVERY_PORT, announce_loop};
 use pigeonrs_protocol::RejectReason;
-use pigeonrs_transport::{FrameStream, serve_listener};
+use pigeonrs_transport::{Event as ConnectionEvent, FrameStream, serve_listener};
 use std::collections::HashMap;
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
@@ -31,6 +31,9 @@ pub enum Event {
         port: u16,
     },
     ListenFailed {
+        error: String,
+    },
+    AcceptFailed {
         error: String,
     },
     Connected {
@@ -170,16 +173,26 @@ fn start_listen(
     let events = events.clone();
     let pending = Arc::clone(pending);
 
+    // Fehler beim Annehmen einer Verbindung von transport als eigenes Event weitergeben.
+    let (connection_tx, connection_rx) = mpsc::channel();
+    let forward = events.clone();
+    thread::spawn(move || {
+        for event in connection_rx {
+            if let ConnectionEvent::AcceptFailed { error } = event {
+                let _ = forward.send(Event::AcceptFailed { error });
+            }
+        }
+    });
+
     // Im Hintergrund auf Verbindungen warten, jede bekommt einen eigenen Thread mit receive_one.
     thread::spawn(move || {
-        let (unused, _) = mpsc::channel();
         let _ = serve_listener(
             listener,
             move |_, stream, _| {
                 receive_one(stream, &target_dir, &device_name, &events, &pending);
                 Ok(())
             },
-            unused,
+            connection_tx,
         );
     });
 }

@@ -56,6 +56,7 @@ fn print_transfer_event(event: Event) {
             println!("\n[{id}] Abgelehnt: {reason:?}")
         }
         Event::Failed { id, error } => eprintln!("\n[{id}] Fehlgeschlagen: {error}"),
+        Event::AcceptFailed { error } => eprintln!("Verbindung annehmen fehlgeschlagen: {error}"),
         _ => {}
     }
 }
