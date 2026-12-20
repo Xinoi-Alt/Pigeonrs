@@ -15,6 +15,8 @@ use std::thread;
 use std::thread::JoinHandle;
 use std::time::Duration;
 
+mod resume;
+
 const TIMEOUT: Duration = Duration::from_secs(10);
 
 /// jeder test kriegt seinen eigenen leeren ordner im temp-verzeichnis
@@ -48,13 +50,22 @@ fn spawn_receiver(dir: PathBuf) -> (SocketAddr, JoinHandle<anyhow::Result<()>>) 
 }
 
 fn spawn_sender(addr: SocketAddr, source: PathBuf) -> JoinHandle<anyhow::Result<()>> {
-    thread::spawn(move || {
-        let (events, _rx) = mpsc::channel();
+    spawn_sender_with_events(addr, source).0
+}
+
+/// wie spawn_sender, gibt aber auch die events vom sender zurück
+fn spawn_sender_with_events(
+    addr: SocketAddr,
+    source: PathBuf,
+) -> (JoinHandle<anyhow::Result<()>>, mpsc::Receiver<Event>) {
+    let (events, rx) = mpsc::channel();
+    let handle = thread::spawn(move || {
         let stream = TcpStream::connect(addr).unwrap();
         stream.set_read_timeout(Some(TIMEOUT)).unwrap();
         let mut stream = FrameStream::new(stream);
         send_file(&mut stream, &source, "Sender PC", 0, &events)
-    })
+    });
+    (handle, rx)
 }
 
 /// schickt `data` als datei `file_name` über localhost
