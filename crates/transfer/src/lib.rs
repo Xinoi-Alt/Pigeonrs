@@ -2,7 +2,7 @@ mod connection;
 mod engine;
 mod receive;
 mod send;
-pub use connection::{listen, send_to};
+pub use connection::send_to;
 pub use engine::{Command, EngineConfig, Event, TransferId, start};
 pub use receive::receive_file;
 pub use send::send_file;
