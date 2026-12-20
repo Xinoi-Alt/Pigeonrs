@@ -1,4 +1,4 @@
-use crate::TransferEvent;
+use crate::{Event, TransferId};
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
@@ -15,7 +15,8 @@ pub fn send_file(
     stream: &mut (impl Read + Write),
     path: &Path,
     device_name: &str,
-    events: &Sender<TransferEvent>,
+    id: TransferId,
+    events: &Sender<Event>,
 ) -> anyhow::Result<()> {
     // erstmal alle hashes ausrechnen, dafür wird die datei einmal komplett gelesen
     let manifest = hash_file(path)?;
@@ -32,7 +33,10 @@ pub fn send_file(
     let mut machine = SenderMachine::new(offer);
 
     let peer = hello_as_sender(stream, device_name)?;
-    let _ = events.send(TransferEvent::Connected { peer: peer.clone() });
+    let _ = events.send(Event::Connected {
+        id,
+        peer: peer.clone(),
+    });
 
     write_message(stream, &machine.start()?)?;
 
@@ -43,7 +47,7 @@ pub fn send_file(
     loop {
         match machine.state() {
             SenderState::Finished => {
-                let _ = events.send(TransferEvent::Finished);
+                let _ = events.send(Event::Finished { id });
                 return Ok(());
             }
             SenderState::Failed => bail!("Übertragung zu {peer} fehlgeschlagen"),
@@ -70,7 +74,8 @@ pub fn send_file(
                     },
                 )?;
 
-                let _ = events.send(TransferEvent::Progress {
+                let _ = events.send(Event::Progress {
+                    id,
                     done_chunks: total_chunks.saturating_sub(machine.pending_chunks()),
                     total_chunks,
                 });
@@ -79,9 +84,13 @@ pub fn send_file(
                 let message = read_message(stream)?;
                 if let Err(e) = machine.handle(message) {
                     match e {
-                        CoreError::Rejected(_) | CoreError::RemoteError { .. } => {
-                            bail!("Error -> {peer}: {e}")
+                        // Abgelehnt ist kein Fehler: melden und normal beenden.
+                        CoreError::Rejected(reason) => {
+                            let _ = events.send(Event::Rejected { id, reason });
+                            return Ok(());
                         }
+                        CoreError::RemoteError { .. } => bail!("Error -> {peer}: {e}"),
+
                         _ => {
                             send_error(stream, e.error_code(), e.to_string());
                             bail!("Error -> {peer}: {e}")

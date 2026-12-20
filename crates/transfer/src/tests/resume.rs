@@ -34,7 +34,7 @@ fn resumed_attempt(source: &Path, rec_dir: &Path) -> usize {
     // der sender meldet nach jedem geschickten chunk einmal Progress
     events
         .try_iter()
-        .filter(|event| matches!(event, TransferEvent::Progress { .. }))
+        .filter(|event| matches!(event, Event::Progress { .. }))
         .count()
 }
 
