@@ -42,7 +42,10 @@ pub fn receive_file(
         if let Some(reject_msg) = machine.reject(RejectReason::FileExists) {
             write_message(stream, &reject_msg)?;
         }
-        let _ = events.send(Event::Rejected { id, reason: RejectReason::FileExists });
+        let _ = events.send(Event::Rejected {
+            id,
+            reason: RejectReason::FileExists,
+        });
         return Ok(());
     }
 
