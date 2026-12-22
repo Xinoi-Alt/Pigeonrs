@@ -1,4 +1,4 @@
-use crate::{Command, EngineConfig, Event, receive_file, send_file, start};
+use crate::{Command, EngineConfig, Event, Result, receive_file, send_file, start};
 use pigeonrs_core::hashing::{compute_manifest_hash, hash_chunk, hash_reader};
 use pigeonrs_core::{Bitmap, Offer};
 use pigeonrs_protocol::{CHUNK_SIZE, ErrorCode, MIN_CHUNK_SIZE, Message};
@@ -34,7 +34,7 @@ fn accept_all() -> mpsc::Receiver<bool> {
     decision
 }
 
-fn spawn_receiver(dir: PathBuf) -> (SocketAddr, JoinHandle<anyhow::Result<()>>) {
+fn spawn_receiver(dir: PathBuf) -> (SocketAddr, JoinHandle<Result<()>>) {
     // port 0: das betriebssystem sucht einen freien port, so stören sich parallele tests nicht
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap();
@@ -49,7 +49,7 @@ fn spawn_receiver(dir: PathBuf) -> (SocketAddr, JoinHandle<anyhow::Result<()>>) 
     (addr, handle)
 }
 
-fn spawn_sender(addr: SocketAddr, source: PathBuf) -> JoinHandle<anyhow::Result<()>> {
+fn spawn_sender(addr: SocketAddr, source: PathBuf) -> JoinHandle<Result<()>> {
     spawn_sender_with_events(addr, source).0
 }
 
@@ -57,7 +57,7 @@ fn spawn_sender(addr: SocketAddr, source: PathBuf) -> JoinHandle<anyhow::Result<
 fn spawn_sender_with_events(
     addr: SocketAddr,
     source: PathBuf,
-) -> (JoinHandle<anyhow::Result<()>>, mpsc::Receiver<Event>) {
+) -> (JoinHandle<Result<()>>, mpsc::Receiver<Event>) {
     let (events, rx) = mpsc::channel();
     let handle = thread::spawn(move || {
         let stream = TcpStream::connect(addr).unwrap();
@@ -70,11 +70,7 @@ fn spawn_sender_with_events(
 
 /// schickt `data` als datei `file_name` über localhost
 /// und gibt zurück, was sender und empfänger dazu sagen
-fn transfer(
-    name: &str,
-    file_name: &str,
-    data: &[u8],
-) -> (anyhow::Result<()>, anyhow::Result<()>, PathBuf) {
+fn transfer(name: &str, file_name: &str, data: &[u8]) -> (Result<()>, Result<()>, PathBuf) {
     let send_dir = temp_dir(&format!("{name}_send"));
     let recv_dir = temp_dir(&format!("{name}_recv"));
     let source = send_dir.join(file_name);
@@ -131,7 +127,7 @@ fn existing_file_is_rejected() {
     assert_eq!(fs::read(recv_dir.join("da.txt")).unwrap(), b"alt");
 }
 
-fn fake_sender(recv_dir: &Path) -> (FrameStream<TcpStream>, JoinHandle<anyhow::Result<()>>) {
+fn fake_sender(recv_dir: &Path) -> (FrameStream<TcpStream>, JoinHandle<Result<()>>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap();
     let target = recv_dir.to_path_buf();

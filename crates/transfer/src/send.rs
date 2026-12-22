@@ -1,10 +1,9 @@
-use crate::{Event, TransferId};
+use crate::{Event, Result, TransferError, TransferId};
 use std::fs::File;
 use std::io::{Read, Write};
 use std::path::Path;
 use std::sync::mpsc::Sender;
 
-use anyhow::{Context, bail};
 use pigeonrs_core::hashing::hash_file;
 use pigeonrs_core::source::read_source_chunk;
 use pigeonrs_core::{CoreError, Offer, SenderMachine, SenderState};
@@ -18,13 +17,13 @@ pub fn send_file(
     device_name: &str,
     id: TransferId,
     events: &Sender<Event>,
-) -> anyhow::Result<()> {
+) -> Result<()> {
     // erstmal alle hashes ausrechnen, dafür wird die datei einmal komplett gelesen
     let manifest = hash_file(path)?;
     let file_name = path
         .file_name()
         .and_then(|name| name.to_str())
-        .context("ungültiger Dateiname")?
+        .ok_or(TransferError::InvalidFilename)?
         .to_string();
 
     // prüft Dateiname und Größe, bevor wir uns überhaupt verbinden
@@ -51,17 +50,17 @@ pub fn send_file(
                 let _ = events.send(Event::Finished { id });
                 return Ok(());
             }
-            SenderState::Failed => bail!("Übertragung zu {peer} fehlgeschlagen"),
+            SenderState::Failed => return Err(TransferError::Failed { peer }),
             SenderState::Sending => {
                 let Some(index) = machine.next_chunk() else {
-                    bail!("Zustand Sending aber kein Chunk");
+                    return Err(TransferError::Internal("Zustand Sending aber kein Chunk"));
                 };
                 // liest den chunk und prüft dabei, ob sich die datei seit dem hashen geändert hat
                 let data = match read_source_chunk(&mut file, &manifest, index) {
                     Ok(data) => data,
                     Err(e) => {
                         send_error(stream, e.error_code(), e.to_string());
-                        bail!("Error -> {peer}: {e}");
+                        return Err(TransferError::Send { peer, error: e });
                     }
                 };
 
@@ -88,11 +87,13 @@ pub fn send_file(
                             let _ = events.send(Event::Rejected { id, reason });
                             return Ok(());
                         }
-                        CoreError::RemoteError { .. } => bail!("Error -> {peer}: {e}"),
+                        CoreError::RemoteError { .. } => {
+                            return Err(TransferError::Send { peer, error: e });
+                        }
 
                         _ => {
                             send_error(stream, e.error_code(), e.to_string());
-                            bail!("Error -> {peer}: {e}")
+                            return Err(TransferError::Send { peer, error: e });
                         }
                     }
                 }

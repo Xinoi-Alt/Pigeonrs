@@ -1,11 +1,10 @@
-use crate::{Event, TransferId};
+use crate::{Event, Result, TransferError, TransferId};
 use std::fs::File;
 use std::io::{Read, Write};
 use std::path::Path;
 use std::sync::mpsc::{Receiver, Sender};
 use std::time::Duration;
 
-use anyhow::{Context, bail};
 use pigeonrs_core::file_writer::*;
 use pigeonrs_core::finish::complete_transfer;
 use pigeonrs_core::{CoreError, Manifest, Offer, ReceiverAction, ReceiverMachine, ReceiverState};
@@ -20,7 +19,7 @@ pub fn receive_file(
     id: TransferId,
     events: &Sender<Event>,
     decision: &Receiver<bool>,
-) -> anyhow::Result<()> {
+) -> Result<()> {
     let peer = hello_as_receiver(stream, device_name)?;
     let _ = events.send(Event::Connected { id, peer });
 
@@ -30,12 +29,15 @@ pub fn receive_file(
     let first = read_message(stream)?;
     if let Err(e) = machine.handle(first) {
         send_error(stream, e.error_code(), e.to_string());
-        bail!("ungültiges Offer: {e}");
+        return Err(TransferError::InvalidOffer(e));
     }
     let Offer {
         file_name,
         manifest,
-    } = machine.offer().context("kein Offer gespeichert")?.clone();
+    } = machine
+        .offer()
+        .ok_or(TransferError::Internal("kein Offer gespeichert"))?
+        .clone();
 
     // Datei gibt es schon: nicht erst fragen, sondern direkt ablehnen.
     if target_dir.join(&file_name).exists() {
@@ -97,7 +99,9 @@ pub fn receive_file(
     };
     let have_chunk_count = have.count_have();
 
-    let accept_msg = machine.accept(have).context("Accept nicht möglich")?;
+    let accept_msg = machine
+        .accept(have)
+        .ok_or(TransferError::Internal("Accept nicht möglich"))?;
 
     // ab hier gehört file diesen thread: bei Fehler löschen
     // store result from Thread
@@ -137,7 +141,7 @@ fn receive_chunks(
     id: TransferId,
     events: &Sender<Event>,
     mut done_chunks: usize,
-) -> anyhow::Result<()> {
+) -> Result<()> {
     while machine.state() == ReceiverState::Receiving {
         let message = read_message(stream)?;
         match machine.handle(message) {
@@ -155,7 +159,7 @@ fn receive_chunks(
             Ok(ReceiverAction::Decide) => {}
             Err(e) => {
                 send_error(stream, e.error_code(), e.to_string());
-                bail!("Fehler beim Empfangen: {e}");
+                return Err(TransferError::Receive(e));
             }
         }
     }
