@@ -60,7 +60,7 @@ pub fn send_file(
                     Ok(data) => data,
                     Err(e) => {
                         send_error(stream, e.error_code(), e.to_string());
-                        bail!("Error -> {peer}: {e}");
+                        return Err(TransferError::Send { peer, error: e });
                     }
                 };
 

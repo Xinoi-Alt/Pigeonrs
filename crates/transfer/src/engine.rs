@@ -228,7 +228,7 @@ fn receive_one(
     if let Err(e) = result {
         let _ = events.send(Event::Failed {
             id,
-            error: format!("{e:#}"),
+            error: error_chain(&e),
         });
     }
 }
