@@ -1,11 +1,12 @@
 use crate::{Event, TransferId};
 use std::fs::File;
-use std::io::{Read, Seek, SeekFrom, Write};
+use std::io::{Read, Write};
 use std::path::Path;
 use std::sync::mpsc::Sender;
 
 use anyhow::{Context, bail};
 use pigeonrs_core::hashing::hash_file;
+use pigeonrs_core::source::read_source_chunk;
 use pigeonrs_core::{CoreError, Offer, SenderMachine, SenderState};
 use pigeonrs_protocol::Message;
 use pigeonrs_transport::{hello_as_sender, read_message, send_error, write_message};
@@ -55,16 +56,14 @@ pub fn send_file(
                 let Some(index) = machine.next_chunk() else {
                     bail!("Zustand Sending aber kein Chunk");
                 };
-                let len = manifest
-                    .chunk_len(index)
-                    .context("Länge des Chunks nicht bekannt")?;
-                // Setzt Leseposition an index * chunk_size also den bestimmten Chunk der bei Nack
-                // neugesendet werden soll
-                file.seek(SeekFrom::Start(
-                    index as u64 * u64::from(manifest.chunk_size),
-                ))?;
-                let mut data = vec![0u8; len];
-                file.read_exact(&mut data)?;
+                // liest den chunk und prüft dabei, ob sich die datei seit dem hashen geändert hat
+                let data = match read_source_chunk(&mut file, &manifest, index) {
+                    Ok(data) => data,
+                    Err(e) => {
+                        send_error(stream, e.error_code(), e.to_string());
+                        bail!("Error -> {peer}: {e}");
+                    }
+                };
 
                 write_message(
                     stream,

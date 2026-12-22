@@ -395,6 +395,41 @@ fn complete_part_file_is_finished_without_any_chunks() {
     assert!(!recv_dir.join("fertig.bin.part").exists());
 }
 
+#[test]
+fn changed_source_file_gives_clear_error() {
+    let send_dir = temp_dir("changed_send");
+    let source = send_dir.join("aendert_sich.txt");
+    fs::write(&source, b"alter inhalt").unwrap();
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let sender = spawn_sender(addr, source.clone());
+
+    // falscher empfänger: nimmt das offer an
+    let (stream, _) = listener.accept().unwrap();
+    stream.set_read_timeout(Some(TIMEOUT)).unwrap();
+    let mut stream = FrameStream::new(stream);
+    hello_as_receiver(&mut stream, "Empfänger PC").unwrap();
+    let offer = Offer::from_message(read_message(&mut stream).unwrap()).unwrap();
+
+    // nach dem hashen wird die datei geändert
+    fs::write(&source, b"neuer inhalt").unwrap();
+
+    let accept = Bitmap::new(offer.manifest.chunk_count()).to_accept();
+    write_message(&mut stream, &accept).unwrap();
+
+    // statt falscher daten kommt ein error
+    assert!(matches!(
+        read_message(&mut stream).unwrap(),
+        Message::Error {
+            code: ErrorCode::Internal,
+            ..
+        }
+    ));
+    let err = sender.join().unwrap().unwrap_err();
+    assert!(err.to_string().contains("source file changed"));
+}
+
 /// Engine: empfangen starten, datei senden, annehmen → beide seiten melden finished.
 #[test]
 fn engine_sends_and_receives_file() {
