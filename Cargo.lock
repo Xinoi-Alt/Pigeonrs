@@ -497,6 +497,7 @@ dependencies = [
  "anyhow",
  "gethostname",
  "pigeonrs-core",
+ "pigeonrs-discovery",
  "pigeonrs-protocol",
  "pigeonrs-transport",
 ]
