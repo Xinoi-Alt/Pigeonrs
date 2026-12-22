@@ -2,16 +2,21 @@
 use iced::Element;
 use iced::widget::{button, column, text};
 
-use crate::app::Message;
+use crate::app::{App, Message};
 use crate::views::card;
 
-/// Baut die Ansicht Senden, Knöpfe ohne on_press sind ausgegraut.
-pub fn view() -> Element<'static, Message> {
+/// Baut die Ansicht Senden, Datei wählen ist aktiv, Knöpfe ohne on_press sind ausgegraut.
+pub fn view(app: &App) -> Element<'_, Message> {
+    let chosen = match app.file() {
+        Some(path) => text(path.to_string_lossy()),
+        None => text("Noch keine Datei gewählt"),
+    };
+
     let file = card(
         "Datei",
         column![
-            text("Noch keine Datei gewählt"),
-            button(text("Datei wählen..."))
+            chosen,
+            button(text("Datei wählen...")).on_press(Message::PickFile)
         ]
         .spacing(8)
         .into(),

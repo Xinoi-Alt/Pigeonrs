@@ -2,16 +2,20 @@
 use iced::Element;
 use iced::widget::{button, column, text};
 
-use crate::app::Message;
+use crate::app::{App, Message};
 use crate::views::card;
 
 /// Baut die Ansicht Empfangen, Anfragen bleiben leer bis die Engine angebunden ist.
-pub fn view() -> Element<'static, Message> {
+pub fn view(app: &App) -> Element<'_, Message> {
+    let chosen = match app.target_dir() {
+        Some(path) => text(path.to_string_lossy()),
+        None => text("Noch kein Ordner gewählt"),
+    };
     let folder = card(
         "Zielordner",
         column![
-            text("Noch kein Ordner gewählt"),
-            button(text("Ordner wählen..."))
+            chosen,
+            button(text("Ordner wählen...")).on_press(Message::PickFolder)
         ]
         .spacing(8)
         .into(),
