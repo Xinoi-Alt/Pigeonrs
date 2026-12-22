@@ -1,5 +1,6 @@
 //! Desktop-App von Pigeonrs mit iced.
 mod app;
+mod views;
 
 use app::App;
 

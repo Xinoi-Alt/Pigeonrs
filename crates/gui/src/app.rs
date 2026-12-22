@@ -1,5 +1,6 @@
 //! Zustand der App nach Elm-Architektur.
 //! Nur update ändert den Zustand, view liest ihn nur.
+use crate::views;
 use iced::widget::{button, column, container, row, text};
 use iced::{Element, Fill, Task};
 
@@ -46,9 +47,9 @@ impl App {
         .height(Fill);
 
         let content = match self.tab {
-            Tab::Send => text("Senden"),
-            Tab::Receive => text("Empfangen"),
-            Tab::Devices => text("Geräte"),
+            Tab::Send => views::send::view(),
+            Tab::Receive => views::receive::view(),
+            Tab::Devices => views::devices::view(),
         };
 
         row![sidebar, container(content).padding(24).width(Fill)].into()
