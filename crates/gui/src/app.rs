@@ -2,7 +2,7 @@
 //! Nur update ändert den Zustand, view liest ihn nur.
 use std::path::{Path, PathBuf};
 
-use crate::views;
+use crate::{theme, views};
 use iced::widget::{button, column, container, row, text};
 use iced::{Element, Fill, Task};
 
@@ -48,13 +48,16 @@ impl App {
     }
     /// Seitenleiste links, aktuelle Ansicht rechts daneben.
     pub fn view(&self) -> Element<'_, Message> {
-        let sidebar = column![
-            text("Pigeonrs").size(20),
-            self.nav_button("Senden", Tab::Send),
-            self.nav_button("Empfangen", Tab::Receive),
-            self.nav_button("Geräte", Tab::Devices),
-        ]
-        .spacing(8)
+        let sidebar = container(
+            column![
+                text("Pigeonrs").size(20),
+                self.nav_button("Senden", Tab::Send),
+                self.nav_button("Empfangen", Tab::Receive),
+                self.nav_button("Geräte", Tab::Devices),
+            ]
+            .spacing(8),
+        )
+        .style(theme::sidebar)
         .padding(16)
         .width(200)
         .height(Fill);
@@ -71,9 +74,9 @@ impl App {
     /// Eintrag der Seitenleiste, der aktive ist Farbig, die anderen Schlicht.
     fn nav_button(&self, label: &'static str, tab: Tab) -> Element<'_, Message> {
         let style = if self.tab == tab {
-            button::primary
+            theme::nav_active
         } else {
-            button::text
+            theme::nav_inactive
         };
         button(text(label))
             .on_press(Message::TabSelected(tab))

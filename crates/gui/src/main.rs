@@ -1,5 +1,6 @@
 //! Desktop-App von Pigeonrs mit iced.
 mod app;
+mod theme;
 mod views;
 
 use app::App;
@@ -10,5 +11,6 @@ fn main() -> iced::Result {
         .title("Pigeonrs")
         .window_size(iced::Size::new(960.0, 600.0))
         .centered()
+        .theme(theme::taube())
         .run()
 }
