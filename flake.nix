@@ -1,4 +1,3 @@
-
 {
   description = "Rust development environment";
 
@@ -13,6 +12,18 @@
         pkgs = import nixpkgs {
           inherit system;
         };
+        isLinux = pkgs.stdenv.hostPlatform.isLinux;
+
+        # Werden erst zur Laufzeit per dlopen geladen
+        guiLibs = pkgs.lib.optionals isLinux (with pkgs; [
+          # iced (winit/wgpu)
+          wayland
+          libxkbcommon
+          vulkan-loader
+          libGL
+          # rfd (Dateidialog über das XDG-Portal)
+          dbus
+        ]);
       in {
         devShells.default = pkgs.mkShell {
           packages = with pkgs; [
@@ -27,9 +38,12 @@
 
             lldb
           ] ++ guiLibs
-          ];
+            # Ersatzdialog von rfd, falls kein Portal erreichbar ist
+            ++ pkgs.lib.optionals isLinux [ pkgs.zenity ];
 
           shellHook = ''
+            export LD_LIBRARY_PATH="${pkgs.lib.makeLibraryPath guiLibs}''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+
             echo "Rust development environment"
             rustc --version
             cargo --version
@@ -39,4 +53,3 @@
         };
       });
 }
-
