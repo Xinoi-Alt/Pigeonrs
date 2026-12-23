@@ -44,6 +44,7 @@ pub fn send_file(
 
     let mut file = File::open(path)?;
     let total_chunks = manifest.chunk_count();
+    // Uhr und Zähler für den Durchsatz, die Uhr wird beim Accept neu gestellt.
     let mut started = Instant::now();
     let mut sent_bytes: u64 = 0;
 

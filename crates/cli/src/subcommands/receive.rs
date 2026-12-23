@@ -50,7 +50,7 @@ fn print_transfer_event(event: Event) {
             println!("[{id}] Datei {file_name} ({file_size} Bytes)")
         }
         Event::Finished { id, throughput } => {
-            println!("\n[{id}] Fertig: {throughput}!")
+            println!("\n[{id}] Fertig: {throughput}")
         }
         Event::Rejected { id, reason } => {
             println!("\n[{id}] Abgelehnt: {reason:?}")

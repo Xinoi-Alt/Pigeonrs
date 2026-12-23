@@ -35,7 +35,7 @@ pub fn send(args: &SendArgs) -> anyhow::Result<()> {
                 let _ = std::io::stdout().flush();
             }
             Event::Finished { throughput, .. } => {
-                println!("\nFertig Übertragen: {throughput}");
+                println!("\nFertig übertragen: {throughput}");
                 return Ok(());
             }
             Event::Rejected { reason, .. } => {

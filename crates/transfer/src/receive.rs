@@ -1,6 +1,6 @@
 use crate::{Event, Throughput, TransferId};
 use std::fs::File;
-use std::io::{Bytes, Read, Write};
+use std::io::{Read, Write};
 use std::path::Path;
 use std::sync::mpsc::{Receiver, Sender};
 use std::time::{Duration, Instant};
@@ -105,7 +105,7 @@ pub fn receive_file(
     // ab hier gehört file diesen thread: bei Fehler löschen
     // store result from Thread
     write_message(stream, &accept_msg)?;
-    let recieved_bytes = receive_chunks(
+    let received_bytes = receive_chunks(
         stream,
         &mut machine,
         file,
@@ -126,7 +126,7 @@ pub fn receive_file(
 
     write_message(stream, &done_msg)?;
     let throughput = Throughput {
-        bytes: recieved_bytes,
+        bytes: received_bytes,
         elapsed: started.elapsed(),
     };
     let _ = events.send(Event::Finished { id, throughput });
