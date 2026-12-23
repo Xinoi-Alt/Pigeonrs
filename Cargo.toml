@@ -14,3 +14,5 @@ serde = { version = "1", features = ["derive"]}
 postcard = { version = "1", features = ["alloc"] }
 serde_bytes = "0.11"
 proptest = "1"
+iced = "0.14"
+rfd = "0.18"
