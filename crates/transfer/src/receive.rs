@@ -1,8 +1,9 @@
-use crate::TransferEvent;
+use crate::{Event, TransferId};
 use std::fs::File;
 use std::io::{Read, Write};
-use std::path::{Path, PathBuf};
-use std::sync::mpsc::Sender;
+use std::path::Path;
+use std::sync::mpsc::{Receiver, Sender};
+use std::time::Duration;
 
 use anyhow::{Context, bail};
 use pigeonrs_core::file_writer::*;
@@ -17,10 +18,12 @@ pub fn receive_file(
     stream: &mut (impl Read + Write),
     target_dir: &Path,
     device_name: &str,
-    events: &Sender<TransferEvent>,
-) -> anyhow::Result<PathBuf> {
+    id: TransferId,
+    events: &Sender<Event>,
+    decision: &Receiver<bool>,
+) -> anyhow::Result<()> {
     let peer = hello_as_receiver(stream, device_name)?;
-    let _ = events.send(TransferEvent::Connected { peer });
+    let _ = events.send(Event::Connected { id, peer });
 
     // Maschine prüft Offer komplett, bevor irgendwas auf die platte geschrieben wird:
     // Dateiname, Dateigröße, Chunk-Größe, Anzahl der Hashes und Manifest-Hash
@@ -36,15 +39,52 @@ pub fn receive_file(
         manifest,
     } = offer.clone();
 
+    // Datei gibt es schon: nicht erst fragen, sondern direkt ablehnen.
+    if target_dir.join(&file_name).exists() {
+        if let Some(reject_msg) = machine.reject(RejectReason::FileExists) {
+            write_message(stream, &reject_msg)?;
+        }
+        let _ = events.send(Event::Rejected {
+            id,
+            reason: RejectReason::FileExists,
+        });
+        return Ok(());
+    }
+
+    // Oberfläche fragen und höchstens 30s auf Antwort warten, keine Antwort == Ablehnung.
+    let _ = events.send(Event::Incoming {
+        id,
+        file_name: file_name.clone(),
+        file_size: manifest.file_size,
+    });
+    let accepted = decision
+        .recv_timeout(Duration::from_secs(30))
+        .unwrap_or(false);
+    if !accepted {
+        if let Some(reject_msg) = machine.reject(RejectReason::Declined) {
+            write_message(stream, &reject_msg)?;
+        }
+        let _ = events.send(Event::Rejected {
+            id,
+            reason: RejectReason::Declined,
+        });
+        return Ok(());
+    }
+
     // Datei wird vor dem Accept angelegt und nicht erst beim ersten chunk
     // Bei Datei mit gleichem Namen -> direkt ein Reject
     let file = match open_part_file(target_dir, &file_name, manifest.file_size) {
         Ok(file) => file,
-        Err(CoreError::AlreadyExists { path }) => {
+        Err(CoreError::AlreadyExists { .. }) => {
             if let Some(reject_msg) = machine.reject(RejectReason::FileExists) {
                 write_message(stream, &reject_msg)?;
             }
-            bail!("{} ist schon vorhanden!", path.display());
+            // Ablehnung melden und normal beenden.
+            let _ = events.send(Event::Rejected {
+                id,
+                reason: RejectReason::FileExists,
+            });
+            return Ok(());
         }
         Err(e) => return Err(e.into()),
     };
@@ -70,12 +110,13 @@ pub fn receive_file(
         &mut machine,
         file,
         &manifest,
+        id,
         events,
         have_chunk_count,
     )?;
 
     // Transfer fertig
-    let (path, done_msg) = match complete_transfer(&mut machine, target_dir) {
+    let (_, done_msg) = match complete_transfer(&mut machine, target_dir) {
         Ok(ok) => ok,
         Err(e) => {
             send_error(stream, e.error_code(), e.to_string());
@@ -84,9 +125,8 @@ pub fn receive_file(
     };
 
     write_message(stream, &done_msg)?;
-    let _ = events.send(TransferEvent::Finished);
-
-    Ok(path)
+    let _ = events.send(Event::Finished { id });
+    Ok(())
 }
 
 /// empfängt alle chunks in beliebiger Reihenfolge
@@ -97,7 +137,8 @@ fn receive_chunks(
     machine: &mut ReceiverMachine,
     mut file: File,
     manifest: &Manifest,
-    events: &Sender<TransferEvent>,
+    id: TransferId,
+    events: &Sender<Event>,
     mut done_chunks: usize,
 ) -> anyhow::Result<()> {
     while machine.state() == ReceiverState::Receiving {
@@ -106,7 +147,8 @@ fn receive_chunks(
             Ok(ReceiverAction::Write { index, data }) => {
                 write_chunk(&mut file, index, manifest.chunk_size, &data)?;
                 done_chunks += 1;
-                let _ = events.send(TransferEvent::Progress {
+                let _ = events.send(Event::Progress {
+                    id,
                     done_chunks,
                     total_chunks: manifest.chunk_count(),
                 });

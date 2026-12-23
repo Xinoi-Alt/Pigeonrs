@@ -8,7 +8,7 @@ pub mod manifest_cache;
 pub mod offer;
 pub mod receiver;
 pub mod sender;
-
+pub mod source;
 pub use bitmap::Bitmap;
 pub use error::{CoreError, Result};
 pub use manifest::Manifest;

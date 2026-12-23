@@ -92,6 +92,9 @@ pub enum CoreError {
 
     #[error("nack for chunk {index} that was never sent")]
     NackForUnsentChunk { index: usize },
+
+    #[error("source file changed during transfer")]
+    SourceChanged,
 }
 
 impl CoreError {
@@ -121,7 +124,8 @@ impl CoreError {
             | CoreError::TooManyRetries { .. }
             | CoreError::Rejected(_)
             | CoreError::RemoteError { .. }
-            | CoreError::AlreadyStarted => ErrorCode::Internal,
+            | CoreError::AlreadyStarted
+            | CoreError::SourceChanged => ErrorCode::Internal,
         }
     }
 }
