@@ -26,6 +26,7 @@
             openssl
 
             lldb
+          ] ++ guiLibs
           ];
 
           shellHook = ''
