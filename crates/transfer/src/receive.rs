@@ -7,7 +7,7 @@ use std::sync::mpsc::Sender;
 use anyhow::{Context, bail};
 use pigeonrs_core::file_writer::*;
 use pigeonrs_core::finish::complete_transfer;
-use pigeonrs_core::manifest_cache::save_manifest_cache;
+use pigeonrs_core::manifest_cache::{resume_bitmap, save_manifest_cache};
 use pigeonrs_core::{CoreError, Manifest, Offer, ReceiverAction, ReceiverMachine, ReceiverState};
 use pigeonrs_protocol::RejectReason;
 use pigeonrs_transport::{hello_as_receiver, read_message, send_error, write_message};
@@ -50,7 +50,7 @@ pub fn receive_file(
     };
 
     // Get Bitmap
-    let have = match valid_chunks(target_dir, &file_name, &manifest) {
+    let have = match resume_bitmap(target_dir, &offer) {
         Ok(bitmap) => bitmap,
         Err(e) => {
             send_error(stream, e.error_code(), e.to_string());
