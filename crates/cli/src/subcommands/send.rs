@@ -34,8 +34,8 @@ pub fn send(args: &SendArgs) -> anyhow::Result<()> {
                 // Puffer sofort ausgeben, Fehler dabei ignorieren.
                 let _ = std::io::stdout().flush();
             }
-            Event::Finished { .. } => {
-                println!("\nFertig Übertragen");
+            Event::Finished { throughput, .. } => {
+                println!("\nFertig übertragen: {throughput}");
                 return Ok(());
             }
             Event::Rejected { reason, .. } => {
