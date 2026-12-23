@@ -116,3 +116,27 @@ fn resume_after_source_changed_between_attempts() {
     assert_eq!(resumed_attempt(&source, &rec_dir), 2);
     assert_arrived(&rec_dir, &data);
 }
+
+/// Durchsatz zählt nur, was wirklich geschickt wurde: nach Abbruch im zweiten Chunk nur Chunk 1 und 2.
+#[test]
+fn throughput_counts_only_resent_chunks() {
+    let (source, rec_dir, data) = resume_setup("resume_durchsatz");
+    interrupted_attempt(&source, &rec_dir, 1_500_000);
+
+    let (rec_addr, rec) = spawn_receiver(rec_dir);
+    let (sender, events) = spawn_sender_with_events(rec_addr, source);
+    sender.join().unwrap().unwrap();
+    rec.join().unwrap().unwrap();
+
+    // Finished-Event des Senders heraussuchen.
+    let throughput = events
+        .try_iter()
+        .find_map(|event| match event {
+            Event::Finished { throughput, .. } => Some(throughput),
+            _ => None,
+        })
+        .unwrap();
+
+    // 2,5 MiB Datei minus Chunk 0 (1 MiB), der schon in der part datei lag.
+    assert_eq!(throughput.bytes, (data.len() - 1024 * 1024) as u64);
+}
