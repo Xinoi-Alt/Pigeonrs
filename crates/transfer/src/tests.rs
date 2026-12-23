@@ -1,5 +1,6 @@
 use crate::{Command, EngineConfig, Event, receive_file, send_file, start};
 use pigeonrs_core::hashing::{compute_manifest_hash, hash_chunk, hash_reader};
+use pigeonrs_core::manifest_cache::save_manifest_cache;
 use pigeonrs_core::{Bitmap, Offer};
 use pigeonrs_protocol::{CHUNK_SIZE, ErrorCode, MIN_CHUNK_SIZE, Message};
 use pigeonrs_transport::test_proxy::TestProxy;
@@ -321,6 +322,7 @@ fn proxy_cut_connection_makes_both_sides_fail() {
     assert!(received.is_err());
     assert!(!rec_dir.join("daten.bin").exists());
     assert!(rec_dir.join("daten.bin.part").exists()); // bleibt für Resume
+    assert!(rec_dir.join("daten.bin.pigeonrs").exists());
 }
 
 /// accept meldet die schon vorhandenen chunks, der sender schickt nur den rest
@@ -337,6 +339,8 @@ fn resume_accept_lists_valid_chunks_and_only_missing_ones_are_sent() {
 
     let (mut stream, receiver) = fake_sender(&recv_dir);
     let (offer, chunks) = offer_for("resume.bin", &data, MIN_CHUNK_SIZE);
+    let cached = Offer::from_message(offer.clone()).unwrap();
+    save_manifest_cache(&recv_dir, &cached).unwrap();
     write_message(&mut stream, &offer).unwrap();
 
     let Message::Accept { have } = read_message(&mut stream).unwrap() else {
@@ -373,6 +377,8 @@ fn complete_part_file_is_finished_without_any_chunks() {
 
     let (mut stream, receiver) = fake_sender(&recv_dir);
     let (offer, chunks) = offer_for("fertig.bin", &data, MIN_CHUNK_SIZE);
+    let cached = Offer::from_message(offer.clone()).unwrap();
+    save_manifest_cache(&recv_dir, &cached).unwrap();
     write_message(&mut stream, &offer).unwrap();
 
     let Message::Accept { have } = read_message(&mut stream).unwrap() else {

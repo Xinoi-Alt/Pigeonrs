@@ -8,6 +8,7 @@ use std::time::Duration;
 use anyhow::{Context, bail};
 use pigeonrs_core::file_writer::*;
 use pigeonrs_core::finish::complete_transfer;
+use pigeonrs_core::manifest_cache::{resume_bitmap, save_manifest_cache};
 use pigeonrs_core::{CoreError, Manifest, Offer, ReceiverAction, ReceiverMachine, ReceiverState};
 use pigeonrs_protocol::RejectReason;
 use pigeonrs_transport::{hello_as_receiver, read_message, send_error, write_message};
@@ -32,10 +33,11 @@ pub fn receive_file(
         send_error(stream, e.error_code(), e.to_string());
         bail!("ungültiges Offer: {e}");
     }
+    let offer = machine.offer().context("kein Offer gespeichert")?.clone();
     let Offer {
         file_name,
         manifest,
-    } = machine.offer().context("kein Offer gespeichert")?.clone();
+    } = offer.clone();
 
     // Datei gibt es schon: nicht erst fragen, sondern direkt ablehnen.
     if target_dir.join(&file_name).exists() {
@@ -88,13 +90,14 @@ pub fn receive_file(
     };
 
     // Get Bitmap
-    let have = match valid_chunks(target_dir, &file_name, &manifest) {
+    let have = match resume_bitmap(target_dir, &offer) {
         Ok(bitmap) => bitmap,
         Err(e) => {
             send_error(stream, e.error_code(), e.to_string());
             return Err(e.into());
         }
     };
+    let _ = save_manifest_cache(target_dir, &offer);
     let have_chunk_count = have.count_have();
 
     let accept_msg = machine.accept(have).context("Accept nicht möglich")?;

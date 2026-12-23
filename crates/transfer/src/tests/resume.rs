@@ -99,8 +99,8 @@ fn resume_after_two_cuts_in_a_row() {
     assert_arrived(&rec_dir, &data);
 }
 
-/// quelldatei zwischen zwei versuchen geändert: der geänderte chunk wird neu geschickt,
-/// die unveränderten aus der part datei bleiben
+/// quelldatei zwischen zwei versuchen geändert: cache passt nicht mehr,
+/// also wird die ganze datei neu geschickt
 #[test]
 fn resume_after_source_changed_between_attempts() {
     let (source, rec_dir, mut data) = resume_setup("resume_geaendert");
@@ -112,7 +112,7 @@ fn resume_after_source_changed_between_attempts() {
     data[10] ^= 0xff;
     fs::write(&source, &data).unwrap();
 
-    // chunk 0 ist in der part datei jetzt falsch, chunk 2 fehlt noch
-    assert_eq!(resumed_attempt(&source, &rec_dir), 2);
+    // anderes manifest als im cache → neue übertragung, alle 3 chunks kommen neu (Protokoll absatz 6)
+    assert_eq!(resumed_attempt(&source, &rec_dir), 3);
     assert_arrived(&rec_dir, &data);
 }
