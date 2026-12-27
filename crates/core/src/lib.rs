@@ -4,6 +4,7 @@ pub mod file_writer;
 pub mod finish;
 pub mod hashing;
 pub mod manifest;
+pub mod manifest_cache;
 pub mod offer;
 pub mod receiver;
 pub mod sender;
