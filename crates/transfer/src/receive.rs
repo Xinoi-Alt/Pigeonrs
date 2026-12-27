@@ -32,14 +32,15 @@ pub fn receive_file(
         send_error(stream, e.error_code(), e.to_string());
         return Err(TransferError::InvalidOffer(e));
     }
-    let offer = machine.offer().context("kein Offer gespeichert")?.clone();
-    let Offer {
-        file_name,
-        manifest,
-    } = machine
+
+    let offer = machine
         .offer()
         .ok_or(TransferError::Internal("kein Offer gespeichert"))?
         .clone();
+    let Offer {
+        file_name,
+        manifest,
+    } = offer.clone();
 
     // Datei gibt es schon: nicht erst fragen, sondern direkt ablehnen.
     if target_dir.join(&file_name).exists() {
