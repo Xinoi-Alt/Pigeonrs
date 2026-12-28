@@ -31,6 +31,7 @@ pub struct App {
     tab: Tab,
     file: Option<PathBuf>,
     target_dir: Option<PathBuf>,
+    dialog_open: bool,
 }
 
 impl App {
@@ -38,11 +39,30 @@ impl App {
     pub fn update(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::TabSelected(tab) => self.tab = tab,
-            Message::PickFile => return Task::perform(pick_file(), Message::FilePicked),
-            Message::PickFolder => return Task::perform(pick_folder(), Message::FolderPicked),
-            Message::FilePicked(Some(path)) => self.file = Some(path),
-            Message::FolderPicked(Some(path)) => self.target_dir = Some(path),
-            Message::FilePicked(None) | Message::FolderPicked(None) => {}
+
+            // Läuft schon ein Dialog, wird kein zweiter geöffnet.
+            Message::PickFile | Message::PickFolder if self.dialog_open => {}
+            Message::PickFile => {
+                self.dialog_open = true;
+                return Task::perform(pick_file(), Message::FilePicked);
+            }
+            Message::PickFolder => {
+                self.dialog_open = true;
+                return Task::perform(pick_folder(), Message::FolderPicked);
+            }
+            // Ergebnis heißt Dialog zu, auch bei None (abgebrochen), dann bleibt die alte Auswahl.
+            Message::FilePicked(path) => {
+                self.dialog_open = false;
+                if let Some(path) = path {
+                    self.file = Some(path);
+                }
+            }
+            Message::FolderPicked(path) => {
+                self.dialog_open = false;
+                if let Some(path) = path {
+                    self.target_dir = Some(path);
+                }
+            }
         }
         Task::none()
     }
@@ -93,6 +113,11 @@ impl App {
     /// Gewählter Zielordner für die Ansichten
     pub fn target_dir(&self) -> Option<&Path> {
         self.target_dir.as_deref()
+    }
+
+    /// Ist gerade ein Dialog offen, damit die Ansichten den Knopf ausgrauen.
+    pub fn dialog_open(&self) -> bool {
+        self.dialog_open
     }
 }
 

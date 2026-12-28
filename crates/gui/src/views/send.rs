@@ -12,15 +12,14 @@ pub fn view(app: &App) -> Element<'_, Message> {
         None => text("Noch keine Datei gewählt"),
     };
 
-    let file = card(
-        "Datei",
-        column![
-            chosen,
-            button(text("Datei wählen...")).on_press(Message::PickFile)
-        ]
-        .spacing(8)
-        .into(),
-    );
+    let pick = button(text("Datei wählen ..."));
+    let pick = if app.dialog_open() {
+        pick
+    } else {
+        pick.on_press(Message::PickFile)
+    };
+
+    let file = card("Datei", column![chosen, pick].spacing(8).into());
     let recipient = card(
         "Empfänger",
         text("Geräte erscheinen hier, sobald die Suche läuft").into(),
