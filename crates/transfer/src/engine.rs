@@ -1,6 +1,6 @@
 //! Verbindung zwischen Oberfläche und Übertragung.
 //! CLI und App schicken Aufträge, die Engine meldet, was passiert.
-use crate::{IO_TIMEOUT, receive_file, send_to};
+use crate::{IO_TIMEOUT, Throughput, receive_file, send_to};
 use pigeonrs_discovery::{Announce, DISCOVERY_PORT, announce_loop};
 use pigeonrs_protocol::RejectReason;
 use pigeonrs_transport::{Event as ConnectionEvent, FrameStream, serve_listener};
@@ -52,6 +52,7 @@ pub enum Event {
     },
     Finished {
         id: TransferId,
+        throughput: Throughput,
     },
     Rejected {
         id: TransferId,
