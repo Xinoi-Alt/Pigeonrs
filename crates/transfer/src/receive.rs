@@ -1,9 +1,9 @@
-use crate::{Event, Result, TransferError, TransferId};
+use crate::{Event, Throughput, Result, TransferError, TransferId};
 use std::fs::File;
 use std::io::{Read, Write};
 use std::path::Path;
 use std::sync::mpsc::{Receiver, Sender};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use pigeonrs_core::file_writer::*;
 use pigeonrs_core::finish::complete_transfer;
@@ -107,10 +107,13 @@ pub fn receive_file(
         .accept(have)
         .ok_or(TransferError::Internal("Accept nicht möglich"))?;
 
+    // Uhr ab dem Accept, gemessen wird bis Done geschrieben ist.
+    let started = Instant::now();
+
     // ab hier gehört file diesen thread: bei Fehler löschen
     // store result from Thread
     write_message(stream, &accept_msg)?;
-    receive_chunks(
+    let received_bytes = receive_chunks(
         stream,
         &mut machine,
         file,
@@ -130,13 +133,18 @@ pub fn receive_file(
     };
 
     write_message(stream, &done_msg)?;
-    let _ = events.send(Event::Finished { id });
+    let throughput = Throughput {
+        bytes: received_bytes,
+        elapsed: started.elapsed(),
+    };
+    let _ = events.send(Event::Finished { id, throughput });
     Ok(())
 }
 
 /// empfängt alle chunks in beliebiger Reihenfolge
 /// Maschine prüft alle Hashes: falsch -> Nack, richtig -> In Datei schreiben
 /// Am Ende gesamt Hash prüfen
+/// Gibt zurück, wie viele Chunk-Bytes geschrieben wurden (für den Durchsatz).
 fn receive_chunks(
     stream: &mut (impl Read + Write),
     machine: &mut ReceiverMachine,
@@ -145,12 +153,14 @@ fn receive_chunks(
     id: TransferId,
     events: &Sender<Event>,
     mut done_chunks: usize,
-) -> Result<()> {
+) -> Result<> {
+    let mut bytes: u64 = 0;
     while machine.state() == ReceiverState::Receiving {
         let message = read_message(stream)?;
         match machine.handle(message) {
             Ok(ReceiverAction::Write { index, data }) => {
                 write_chunk(&mut file, index, manifest.chunk_size, &data)?;
+                bytes += data.len() as u64;
                 done_chunks += 1;
                 let _ = events.send(Event::Progress {
                     id,
@@ -167,5 +177,5 @@ fn receive_chunks(
             }
         }
     }
-    Ok(())
+    Ok(bytes)
 }

@@ -1,8 +1,9 @@
-use crate::{Event, Result, TransferError, TransferId};
+use crate::{Event, Throughput, Result, TransferError, TransferId};
 use std::fs::File;
 use std::io::{Read, Write};
 use std::path::Path;
 use std::sync::mpsc::Sender;
+use std::time::Instant;
 
 use pigeonrs_core::hashing::hash_file;
 use pigeonrs_core::source::read_source_chunk;
@@ -42,12 +43,19 @@ pub fn send_file(
 
     let mut file = File::open(path)?;
     let total_chunks = manifest.chunk_count();
+    // Uhr und Zähler für den Durchsatz, die Uhr wird beim Accept neu gestellt.
+    let mut started = Instant::now();
+    let mut sent_bytes: u64 = 0;
 
     // Sendermaschine die in jedem Zustand sagt was als nächstes passiert
     loop {
         match machine.state() {
             SenderState::Finished => {
-                let _ = events.send(Event::Finished { id });
+                let throughput = Throughput {
+                    bytes: sent_bytes,
+                    elapsed: started.elapsed(),
+                };
+                let _ = events.send(Event::Finished { id, throughput });
                 return Ok(());
             }
             SenderState::Failed => return Err(TransferError::Failed { peer }),
@@ -63,6 +71,8 @@ pub fn send_file(
                         return Err(TransferError::Send { peer, error: e });
                     }
                 };
+
+                sent_bytes += data.len() as u64;
 
                 write_message(
                     stream,
@@ -80,6 +90,12 @@ pub fn send_file(
             }
             _ => {
                 let message = read_message(stream)?;
+
+                // Stoppuhr erst beim Accept starten (Bedenkzeit des Empfängers zählt nicht mit)
+                if machine.state() == SenderState::WaitingForAccept {
+                    started = Instant::now();
+                }
+
                 if let Err(e) = machine.handle(message) {
                     match e {
                         // Abgelehnt ist kein Fehler: melden und normal beenden.
