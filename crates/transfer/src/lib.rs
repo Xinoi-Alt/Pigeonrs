@@ -1,10 +1,12 @@
 mod connection;
 mod engine;
+mod error;
 mod receive;
 mod send;
 mod throughput;
 pub use connection::send_to;
 pub use engine::{Command, EngineConfig, Event, TransferId, start};
+pub use error::{Result, TransferError};
 pub use receive::receive_file;
 pub use send::send_file;
 use std::time::Duration;

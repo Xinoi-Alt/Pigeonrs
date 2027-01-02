@@ -2470,12 +2470,12 @@ dependencies = [
 name = "pigeonrs-transfer"
 version = "0.1.0"
 dependencies = [
- "anyhow",
  "gethostname",
  "pigeonrs-core",
  "pigeonrs-discovery",
  "pigeonrs-protocol",
  "pigeonrs-transport",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

@@ -1,5 +1,6 @@
 //! Verbindung zwischen Oberfläche und Übertragung.
 //! CLI und App schicken Aufträge, die Engine meldet, was passiert.
+use crate::error::error_chain;
 use crate::{IO_TIMEOUT, Throughput, receive_file, send_to};
 use pigeonrs_discovery::{Announce, DISCOVERY_PORT, announce_loop};
 use pigeonrs_protocol::RejectReason;
@@ -128,7 +129,7 @@ fn start_send(path: PathBuf, addr: SocketAddr, config: &EngineConfig, events: &S
         if let Err(e) = send_to(addr, &path, &device_name, id, &events) {
             let _ = events.send(Event::Failed {
                 id,
-                error: format!("{e:#}"),
+                error: error_chain(&e),
             });
         }
     });
@@ -228,7 +229,7 @@ fn receive_one(
     if let Err(e) = result {
         let _ = events.send(Event::Failed {
             id,
-            error: format!("{e:#}"),
+            error: error_chain(&e),
         });
     }
 }

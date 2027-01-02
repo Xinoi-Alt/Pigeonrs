@@ -1,8 +1,8 @@
+use crate::{Result, TransferError};
 use std::net::{SocketAddr, TcpStream};
 use std::path::Path;
 use std::sync::mpsc::Sender;
 
-use anyhow::Context;
 use pigeonrs_transport::FrameStream;
 
 use crate::{CONNECT_TIMEOUT, Event, IO_TIMEOUT, SENDER_READ_TIMEOUT, TransferId, send_file};
@@ -14,9 +14,9 @@ pub fn send_to(
     device_name: &str,
     id: TransferId,
     events: &Sender<Event>,
-) -> anyhow::Result<()> {
+) -> Result<()> {
     let stream = TcpStream::connect_timeout(&addr, CONNECT_TIMEOUT)
-        .with_context(|| format!("failed to connect to {addr}"))?;
+        .map_err(|source| TransferError::Connect { addr, source })?;
     stream.set_read_timeout(Some(SENDER_READ_TIMEOUT))?;
     stream.set_write_timeout(Some(IO_TIMEOUT))?;
     let mut stream = FrameStream::new(stream);

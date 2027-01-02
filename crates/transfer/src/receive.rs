@@ -1,11 +1,10 @@
-use crate::{Event, Throughput, TransferId};
+use crate::{Event, Result, Throughput, TransferError, TransferId};
 use std::fs::File;
 use std::io::{Read, Write};
 use std::path::Path;
 use std::sync::mpsc::{Receiver, Sender};
 use std::time::{Duration, Instant};
 
-use anyhow::{Context, bail};
 use pigeonrs_core::file_writer::*;
 use pigeonrs_core::finish::complete_transfer;
 use pigeonrs_core::manifest_cache::{resume_bitmap, save_manifest_cache};
@@ -21,7 +20,7 @@ pub fn receive_file(
     id: TransferId,
     events: &Sender<Event>,
     decision: &Receiver<bool>,
-) -> anyhow::Result<()> {
+) -> Result<()> {
     let peer = hello_as_receiver(stream, device_name)?;
     let _ = events.send(Event::Connected { id, peer });
 
@@ -31,9 +30,13 @@ pub fn receive_file(
     let first = read_message(stream)?;
     if let Err(e) = machine.handle(first) {
         send_error(stream, e.error_code(), e.to_string());
-        bail!("ungültiges Offer: {e}");
+        return Err(TransferError::InvalidOffer(e));
     }
-    let offer = machine.offer().context("kein Offer gespeichert")?.clone();
+
+    let offer = machine
+        .offer()
+        .ok_or(TransferError::Internal("kein Offer gespeichert"))?
+        .clone();
     let Offer {
         file_name,
         manifest,
@@ -100,7 +103,9 @@ pub fn receive_file(
     let _ = save_manifest_cache(target_dir, &offer);
     let have_chunk_count = have.count_have();
 
-    let accept_msg = machine.accept(have).context("Accept nicht möglich")?;
+    let accept_msg = machine
+        .accept(have)
+        .ok_or(TransferError::Internal("Accept nicht möglich"))?;
 
     // Uhr ab dem Accept, gemessen wird bis Done geschrieben ist.
     let started = Instant::now();
@@ -148,7 +153,7 @@ fn receive_chunks(
     id: TransferId,
     events: &Sender<Event>,
     mut done_chunks: usize,
-) -> anyhow::Result<u64> {
+) -> Result<u64> {
     let mut bytes: u64 = 0;
     while machine.state() == ReceiverState::Receiving {
         let message = read_message(stream)?;
@@ -168,7 +173,7 @@ fn receive_chunks(
             Ok(ReceiverAction::Decide) => {}
             Err(e) => {
                 send_error(stream, e.error_code(), e.to_string());
-                bail!("Fehler beim Empfangen: {e}");
+                return Err(TransferError::Receive(e));
             }
         }
     }
