@@ -1,4 +1,4 @@
-use crate::{Event, Throughput, Result, TransferError, TransferId};
+use crate::{Event, Result, Throughput, TransferError, TransferId};
 use std::fs::File;
 use std::io::{Read, Write};
 use std::path::Path;
@@ -153,7 +153,7 @@ fn receive_chunks(
     id: TransferId,
     events: &Sender<Event>,
     mut done_chunks: usize,
-) -> Result<> {
+) -> Result<u64> {
     let mut bytes: u64 = 0;
     while machine.state() == ReceiverState::Receiving {
         let message = read_message(stream)?;

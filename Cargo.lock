@@ -2475,7 +2475,7 @@ dependencies = [
  "pigeonrs-discovery",
  "pigeonrs-protocol",
  "pigeonrs-transport",
- "thiserror",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
