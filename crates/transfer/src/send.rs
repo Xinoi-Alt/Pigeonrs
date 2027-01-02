@@ -1,4 +1,4 @@
-use crate::{Event, Throughput, Result, TransferError, TransferId};
+use crate::{Event, Result, Throughput, TransferError, TransferId};
 use std::fs::File;
 use std::io::{Read, Write};
 use std::path::Path;
